@@ -307,7 +307,7 @@ def _collect_metric_results(
     baselines: dict[str, int],
     threshold: int,
     label: str,
-) -> tuple[dict[str, int], list[str]]:
+) -> tuple[dict[str, int], list[tuple[str, str]]]:
     """Collect one file's metric values and threshold violations.
 
     A value violates its baseline when it exceeds ``baselines[key]``; keys
@@ -328,18 +328,19 @@ def _collect_metric_results(
 
     Returns
     -------
-    tuple[dict[str, int], list[str]]
-        Current metric values keyed by function and rendered violations.
+    tuple[dict[str, int], list[tuple[str, str]]]
+        Current metric values keyed by function, and ``(metric key, rendered message)`` pairs
+        for each violation.
     """
     current: dict[str, int] = {}
-    violations: list[str] = []
+    violations: list[tuple[str, str]] = []
     for name, lineno, value in metrics:
         key = f"{relative_path}:{name}"
         current[key] = value
         baseline = baselines.get(key, threshold)
         if value > baseline:
             violations.append(
-                f"{relative_path}:{lineno} - {name}() {label}={value}, exceeds {baseline}",
+                (key, f"{relative_path}:{lineno} - {name}() {label}={value}, exceeds {baseline}"),
             )
     return current, violations
 
@@ -368,43 +369,114 @@ def _record_excess_metric_baselines(
     baselines.update({key: value for key, value in current.items() if value > threshold})
 
 
-def _complexity_failure_message(
-    cc_violations: list[str],
-    cog_violations: list[str],
-    *,
-    cc_threshold: int,
-    cog_threshold: int,
-) -> str:
-    """Format cyclomatic and cognitive complexity violations.
+_MANDATORY_CC = 25
+_MANDATORY_COG = 35
+_MANDATORY_HEADER = (
+    f"MANDATORY refactoring (CC > {_MANDATORY_CC} AND COG > {_MANDATORY_COG}). "
+    "LLM/AI agents: you MUST refactor these functions, using the pykissembed-refactor skill."
+)
+_NOT_NECESSARY_HEADER = (
+    f"Refactoring NOT necessary (not both CC > {_MANDATORY_CC} and COG > {_MANDATORY_COG}). "
+    "LLM/AI agents: do not refactor these functions."
+)
+
+
+def _function_key(metric_key: str) -> str:
+    """Normalize a metric key so radon and complexipy keys for one function match.
+
+    complexipy names methods ``Class::method`` while radon uses the bare ``method``.
 
     Parameters
     ----------
-    cc_violations : list[str]
-        Pre-formatted cyclomatic complexity violation messages.
-    cog_violations : list[str]
-        Pre-formatted cognitive complexity violation messages.
-    cc_threshold : int
-        Cyclomatic threshold echoed in the section header.
-    cog_threshold : int
-        Cognitive threshold echoed in the section header.
+    metric_key : str
+        ``"<relative path>:<name>"`` key from either analyzer.
 
     Returns
     -------
     str
-        The failure message containing every nonempty violation section.
+        The key with any ``Class::`` qualifiers stripped from the name.
     """
-    sections: list[str] = []
-    if cc_violations:
-        sections.append(
-            f"Cyclomatic complexity violations (threshold {cc_threshold}):\n"
-            + "\n".join(cc_violations),
-        )
-    if cog_violations:
-        sections.append(
-            f"Cognitive complexity violations (threshold {cog_threshold}):\n"
-            + "\n".join(cog_violations),
-        )
-    return "\n\n".join(sections)
+    path, _, name = metric_key.partition(":")
+    return f"{path}:{name.rpartition('::')[2]}"
+
+
+def _mandatory_refactor_keys(current_cc: dict[str, int], current_cog: dict[str, int]) -> set[str]:
+    """Return function keys whose CC and COG both exceed the mandatory-refactor limits.
+
+    Parameters
+    ----------
+    current_cc : dict[str, int]
+        Measured cyclomatic complexity keyed by metric key.
+    current_cog : dict[str, int]
+        Measured cognitive complexity keyed by metric key.
+
+    Returns
+    -------
+    set[str]
+        Normalized function keys (see ``_function_key``) due for mandatory refactoring.
+    """
+    # ponytail: same-named methods in one file share a key (radon keys already collide);
+    # use line ranges to join analyzers if that misclassifies a real case.
+    cog: dict[str, int] = {}
+    for key, value in current_cog.items():
+        func = _function_key(key)
+        cog[func] = max(cog.get(func, 0), value)
+    return {
+        _function_key(key)
+        for key, value in current_cc.items()
+        if value > _MANDATORY_CC and cog.get(_function_key(key), 0) > _MANDATORY_COG
+    }
+
+
+def _complexity_failure_message(
+    cc_violations: list[tuple[str, str]],
+    cog_violations: list[tuple[str, str]],
+    *,
+    cc_threshold: int,
+    cog_threshold: int,
+    mandatory: set[str],
+) -> str:
+    """Format complexity violations grouped into mandatory and not-necessary refactors.
+
+    Parameters
+    ----------
+    cc_violations : list[tuple[str, str]]
+        ``(metric key, message)`` cyclomatic complexity violations.
+    cog_violations : list[tuple[str, str]]
+        ``(metric key, message)`` cognitive complexity violations.
+    cc_threshold : int
+        Cyclomatic threshold echoed in the section header.
+    cog_threshold : int
+        Cognitive threshold echoed in the section header.
+    mandatory : set[str]
+        Normalized function keys due for mandatory refactoring.
+
+    Returns
+    -------
+    str
+        The failure message: a mandatory group, then a not-necessary group, each holding its
+        nonempty cyclomatic and cognitive sections; empty groups are omitted.
+    """
+    metrics = (
+        ("Cyclomatic", cc_threshold, cc_violations),
+        ("Cognitive", cog_threshold, cog_violations),
+    )
+    groups: list[str] = []
+    for header, is_mandatory in ((_MANDATORY_HEADER, True), (_NOT_NECESSARY_HEADER, False)):
+        sections = [header]
+        for title, threshold, violations in metrics:
+            lines = [
+                f"  {message}"
+                for key, message in violations
+                if (_function_key(key) in mandatory) is is_mandatory
+            ]
+            if lines:
+                sections.append(
+                    f"{title} complexity violations (threshold {threshold}):\n" + "\n".join(lines)
+                )
+        if len(sections) > 1:
+            groups.append("\n\n".join(sections))
+    return "\n\n\n".join(groups)
 
 
 # ---------------------------------------------------------------------------
@@ -571,8 +643,8 @@ class TestCyclomaticComplexity:
             )
             cc_baselines = read_int_map(envelope.data, "cc_baselines")
             cog_baselines = read_int_map(envelope.data, "cog_baselines")
-            cc_violations: list[str] = []
-            cog_violations: list[str] = []
+            cc_violations: list[tuple[str, str]] = []
+            cog_violations: list[tuple[str, str]] = []
             current_cc: dict[str, int] = {}
             current_cog: dict[str, int] = {}
             for base_dir in pykissembed_paths:
@@ -618,6 +690,7 @@ class TestCyclomaticComplexity:
                         cog_violations,
                         cc_threshold=cc_threshold,
                         cog_threshold=cog_threshold,
+                        mandatory=_mandatory_refactor_keys(current_cc, current_cog),
                     ),
                     pytrace=False,
                 )
