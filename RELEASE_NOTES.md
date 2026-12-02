@@ -1,3 +1,20 @@
+# v0.3.6 release notes
+
+Changes since `v0.3.5`:
+
+- `test_cyclomatic_complexity` failures are now grouped into two sections.
+  Functions with both CC > 25 and COG > 35 are listed under **MANDATORY
+  refactoring**, which tells LLM/AI agents to refactor them with the
+  `pykissembed-refactor` skill. All other violations are listed under
+  **Refactoring NOT necessary**. A function's group depends on its measured CC
+  and COG, so a function over both limits is mandatory even when only one metric
+  broke its baseline.
+- Refresh locked dependencies.
+
+- [pykissembed 0.3.6](https://test.pypi.org/project/pykissembed/0.3.6/)
+- [pykissembed-cloud 0.3.6](https://test.pypi.org/project/pykissembed-cloud/0.3.6/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.5...v0.3.6)
+
 # v0.3.5 release notes
 
 Changes since `v0.3.4`:
