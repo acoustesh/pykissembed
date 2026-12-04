@@ -1,3 +1,15 @@
+# v0.3.7 release notes
+
+Changes since `v0.3.6`:
+
+- Relax dependency constraints: `numpy>=2.4.6` (was `<2.5`) and
+  `cuml-cu13>=26.8` (was `==26.8.*`); lock now resolves numpy 2.5.5 and the
+  RAPIDS cu13 stack 26.10.0.
+
+- [pykissembed 0.3.7](https://test.pypi.org/project/pykissembed/0.3.7/)
+- [pykissembed-cloud 0.3.7](https://test.pypi.org/project/pykissembed-cloud/0.3.7/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.6...v0.3.7)
+
 # v0.3.6 release notes
 
 Changes since `v0.3.5`:
