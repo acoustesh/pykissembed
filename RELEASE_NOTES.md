@@ -1,3 +1,19 @@
+# v0.3.11 release notes
+
+Changes since `v0.3.10`:
+
+- Fix a segfault in the similarity gate when complexity maps are loaded.
+  complexipy bundles mimalloc 3.3, which crashes other threads once the thread
+  that loaded complexipy has exited
+  ([microsoft/mimalloc#1287](https://github.com/microsoft/mimalloc/issues/1287)).
+  pykissembed loaded it lazily inside provider worker threads, so the second
+  similarity test (`test_combined_similarity`) crashed. complexipy is now
+  imported on the main thread when `pykissembed.similarity.complexity` loads.
+
+- [pykissembed 0.3.11](https://test.pypi.org/project/pykissembed/0.3.11/)
+- [pykissembed-cloud 0.3.11](https://test.pypi.org/project/pykissembed-cloud/0.3.11/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.10...v0.3.11)
+
 # v0.3.10 release notes
 
 Changes since `v0.3.9`:
