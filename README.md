@@ -391,15 +391,34 @@ split). Embedding providers and GPU support are opt-in via extras:
 | `all` | `uv add "pykissembed[all]"` | Compatibility alias for `cloud` |
 | `gpu` | `uv add "pykissembed[gpu]"` | Adds cuML for CUDA 13 GPU acceleration |
 
-### CUDA 13 development environment
+### GPU extra requirements
 
-In this repository's Python 3.14.6 environment, declare the GPU extra and
-install all dependency groups and extras with:
+The `gpu` extra installs cuML's CUDA 13 wheels. It does not install the NVIDIA
+driver. You need:
+
+- an NVIDIA GPU with compute capability 7.0 or higher (Volta or newer);
+- Linux with glibc 2.28 or newer, or Windows 11 through WSL2;
+- an NVIDIA driver version 580.65.06 or newer, for CUDA 13;
+- on WSL2: the driver on the Windows host only (never a Linux driver inside
+  WSL), plus the [WSL-Ubuntu CUDA 13 toolkit](https://developer.nvidia.com/cuda-downloads?target_os=Linux&target_arch=x86_64&Distribution=WSL-Ubuntu&target_version=2.0&target_type=deb_network),
+  followed by NVIDIA's [post-installation actions](https://docs.nvidia.com/cuda/cuda-installation-guide-linux/#post-installation-actions).
+
+The extra also caps NumPy below 2.5, because numba-cuda (a cuML dependency)
+fails to import on NumPy 2.5. Check that the GPU path works with:
 
 ```bash
-uv add --optional gpu \
-  --index nvidia=https://pypi.nvidia.com \
-  'cuml-cu13==26.8.*'
+uv run python -c "import cuml; print(cuml.__version__)"
+```
+
+If cuML is missing or fails to import, PCA falls back to scikit-learn on the CPU
+and warns at run time.
+
+### CUDA 13 development environment
+
+In this repository's Python 3.14.6 environment, the `gpu` extra is already
+declared. Install all dependency groups and extras with:
+
+```bash
 uv sync --all-groups --upgrade --all-extras
 .venv/bin/python -c "import cuml; print(cuml.__version__)"
 ```

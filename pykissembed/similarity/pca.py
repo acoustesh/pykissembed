@@ -514,7 +514,8 @@ def transform_embeddings_with_pca(
             "\n" + "=" * 60 + "\n"
             "⚠️  WARNING: Using CPU for PCA transform!\n"
             "    GPU (cuML) is strongly recommended for performance.\n"
-            "    Install cuML: conda install -c rapidsai cuml\n" + "=" * 60,
+            "    cuML is missing or failed to import.\n"
+            '    Install: uv add "pykissembed[gpu]"\n' + "=" * 60,
             stacklevel=2,
         )
 

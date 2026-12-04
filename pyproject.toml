@@ -61,6 +61,9 @@ all = [
 ]
 gpu = [
     "cuml-cu13>=26.8",
+    # numba-cuda (pulled in by cuML) still uses np.row_stack, removed in
+    # NumPy 2.5; upstream won't fix it (NVIDIA/numba-cuda#907).
+    "numpy<2.5",
 ]
 
 [project.scripts]

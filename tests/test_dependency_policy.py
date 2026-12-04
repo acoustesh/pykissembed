@@ -130,8 +130,8 @@ def test_locks_have_no_forbidden_distributions(lockfile: Path) -> None:
     if lockfile == LOCKFILES[0]:
         root = packages["pykissembed"]
         optional = root.get("optional-dependencies", {})
-        gpu_roots = optional.get("gpu", [])
-        if [item["name"] for item in gpu_roots] == ["cuml-cu13"]:
+        gpu_roots = [item for item in optional.get("gpu", []) if item["name"] == "cuml-cu13"]
+        if gpu_roots:
             other_roots = [
                 *root.get("dependencies", []),
                 *(item for extra, items in optional.items() if extra != "gpu" for item in items),
