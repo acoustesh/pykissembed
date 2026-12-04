@@ -45,3 +45,4 @@ tests/baselines/jina_ast_query_embeddings.json.zlib
 tests/baselines/jina_text_passage_embeddings.json.zlib
 tests/baselines/jina_text_query_embeddings.json.zlib
 tests/baselines/function_hashes.json
+*.deb
