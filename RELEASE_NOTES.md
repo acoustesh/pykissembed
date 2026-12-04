@@ -1,3 +1,24 @@
+# v0.3.9 release notes
+
+Changes since `v0.3.8`:
+
+- The `gpu` extra now uses CuPy (`cupy-cuda13x[ctk]`) instead of cuML. GPU PCA
+  is a reduced SVD in CuPy, so it still never builds a features-by-features
+  covariance matrix. Results match scikit-learn's PCA up to the sign of each
+  component, which doesn't change cosine similarity.
+- The NumPy cap from v0.3.8 is gone: the `gpu` extra works with NumPy 2.5.
+- The `gpu` extra is much smaller: no cuDF, numba or other RAPIDS libraries,
+  and no NVIDIA package index. CUDA libraries come from PyPI, so only the NVIDIA
+  driver is needed.
+- GPU detection runs a 1x1 SVD first. Without CuPy, a CUDA device, the driver
+  or a CUDA library, PCA falls back to scikit-learn and warns.
+- README: GPU requirements now say compute capability 7.5 or newer (Turing+),
+  since CUDA 13 dropped Maxwell, Pascal and Volta, and no CUDA toolkit is needed.
+
+- [pykissembed 0.3.9](https://test.pypi.org/project/pykissembed/0.3.9/)
+- [pykissembed-cloud 0.3.9](https://test.pypi.org/project/pykissembed-cloud/0.3.9/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.8...v0.3.9)
+
 # v0.3.8 release notes
 
 Changes since `v0.3.7`:
