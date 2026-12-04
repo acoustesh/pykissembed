@@ -246,8 +246,8 @@ def _get_cog(file_path: Path) -> list[tuple[str, int, int]]:
         complexipy isn't installed, its analysis raises, or the result
         has no ``functions`` attribute.
     """
-    # Lazy: complexipy is a compiled analyzer; defer loading for runs that
-    # never select the cognitive-complexity check.
+    # pykissembed.similarity.complexity has already loaded complexipy on the
+    # main thread (see the note there), so this returns the cached module.
     file_complexity = _load_callable("complexipy", "file_complexity")
     if file_complexity is None:
         return []

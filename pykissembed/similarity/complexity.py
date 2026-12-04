@@ -17,6 +17,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+# Loaded at import time, on the main thread, rather than lazily. complexipy
+# bundles mimalloc 3.3, which segfaults other threads once the thread that
+# loaded complexipy has exited (microsoft/mimalloc#1287), and the similarity
+# gate calls complexipy from short-lived worker threads.
+_COMPLEXIPY = import_module("complexipy")
+
 
 class AnalyzerError(RuntimeError):
     """Normalized failure raised by an untyped complexity analyzer."""
@@ -157,10 +163,8 @@ def _get_complexities(
             # files instead of aborting the whole scan over one bad file.
             return []
 
-    # Lazy: complexipy is a compiled analyzer; defer loading for callers that
-    # only need cyclomatic complexity. Validate the untyped module boundary.
-    complexity_module = import_module("complexipy")
-    file_complexity = getattr(complexity_module, "file_complexity", None)
+    # complexipy is untyped, so validate the callable and its result shape.
+    file_complexity = getattr(_COMPLEXIPY, "file_complexity", None)
     if not callable(file_complexity):
         msg = "complexipy.file_complexity must be callable"
         raise TypeError(msg)
