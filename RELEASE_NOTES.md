@@ -1,3 +1,18 @@
+# v0.3.10 release notes
+
+Changes since `v0.3.9`:
+
+- Remove the `cuml.accel` similarity-matrix parity test and its helpers. cuML
+  is no longer a dependency; GPU-versus-CPU agreement is covered by the CuPy
+  PCA tests in `tests/test_pca.py`.
+- Ignore downloaded `.deb` files in git.
+
+No change to the installed package's behavior.
+
+- [pykissembed 0.3.10](https://test.pypi.org/project/pykissembed/0.3.10/)
+- [pykissembed-cloud 0.3.10](https://test.pypi.org/project/pykissembed-cloud/0.3.10/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.9...v0.3.10)
+
 # v0.3.9 release notes
 
 Changes since `v0.3.8`:
