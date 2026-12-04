@@ -1,3 +1,19 @@
+# v0.3.8 release notes
+
+Changes since `v0.3.7`:
+
+- Fix the `gpu` extra: it now caps NumPy below 2.5. In v0.3.7, NumPy 2.5 broke
+  `import cuml` (numba-cuda still uses the removed `np.row_stack`), so PCA fell
+  back to scikit-learn on the CPU.
+- Document the GPU extra's requirements in the README: GPU, OS, minimum NVIDIA
+  driver, and WSL2 setup.
+- The CPU-fallback warning now says to install `pykissembed[gpu]`, not to
+  install cuML with conda.
+
+- [pykissembed 0.3.8](https://test.pypi.org/project/pykissembed/0.3.8/)
+- [pykissembed-cloud 0.3.8](https://test.pypi.org/project/pykissembed-cloud/0.3.8/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.7...v0.3.8)
+
 # v0.3.7 release notes
 
 Changes since `v0.3.6`:
