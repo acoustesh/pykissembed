@@ -331,7 +331,7 @@ The `pykissembed.similarity` sub-package provides:
 | `ast_helpers.py` | Function extraction from Python AST |
 | `complexity.py` | CC/COG complexity map loaders |
 | `embeddings.py` | API clients (OpenAI, Codestral, Voyage, Gemini, Qwen, Jina) with retry |
-| `pca.py` | PCA dimensionality reduction (GPU/cuML with CPU/sklearn fallback) |
+| `pca.py` | PCA dimensionality reduction (GPU/CuPy with CPU/sklearn fallback) |
 | `refactor_index.py` | Refactor index: `0.25*CC + 0.15*COG + 0.6*similarity_index` |
 | `file_split.py` | File split proposal via PCA + k-means clustering |
 | `checks.py` | Unified similarity check workflow |
@@ -389,29 +389,31 @@ split). Embedding providers and GPU support are opt-in via extras:
 | *(none)* | `uv add pykissembed` | Core checks and cached similarity; no provider entry points or cloud clients |
 | `cloud` | `uv add "pykissembed[cloud]"` | Adds `openai`, `gemini`, `qwen` (OpenRouter) and `jina` (native) providers |
 | `all` | `uv add "pykissembed[all]"` | Compatibility alias for `cloud` |
-| `gpu` | `uv add "pykissembed[gpu]"` | Adds cuML for CUDA 13 GPU acceleration |
+| `gpu` | `uv add "pykissembed[gpu]"` | Adds CuPy for CUDA 13 GPU PCA |
 
 ### GPU extra requirements
 
-The `gpu` extra installs cuML's CUDA 13 wheels. It does not install the NVIDIA
-driver. You need:
+The `gpu` extra installs CuPy for CUDA 13 (`cupy-cuda13x[ctk]`), together with
+the CUDA libraries it needs from PyPI. You don't need a CUDA toolkit, but you
+do need the NVIDIA driver:
 
-- an NVIDIA GPU with compute capability 7.0 or higher (Volta or newer);
-- Linux with glibc 2.28 or newer, or Windows 11 through WSL2;
+- an NVIDIA GPU with compute capability 7.5 or higher (Turing or newer;
+  CUDA 13 dropped Maxwell, Pascal and Volta);
+- Linux, or Windows 11 through WSL2;
 - an NVIDIA driver version 580.65.06 or newer, for CUDA 13;
-- on WSL2: the driver on the Windows host only (never a Linux driver inside
-  WSL), plus the [WSL-Ubuntu CUDA 13 toolkit](https://developer.nvidia.com/cuda-downloads?target_os=Linux&target_arch=x86_64&Distribution=WSL-Ubuntu&target_version=2.0&target_type=deb_network),
-  followed by NVIDIA's [post-installation actions](https://docs.nvidia.com/cuda/cuda-installation-guide-linux/#post-installation-actions).
+- on WSL2: the driver on the Windows host only, never a Linux driver inside
+  WSL.
 
-The extra also caps NumPy below 2.5, because numba-cuda (a cuML dependency)
-fails to import on NumPy 2.5. Check that the GPU path works with:
+If you also install a CUDA toolkit for other work, follow NVIDIA's
+[post-installation actions](https://docs.nvidia.com/cuda/cuda-installation-guide-linux/#post-installation-actions);
+pykissembed doesn't use it. Check that the GPU path works with:
 
 ```bash
-uv run python -c "import cuml; print(cuml.__version__)"
+uv run python -c "import cupy as cp; cp.linalg.svd(cp.ones((2, 2))); print('GPU PCA ready')"
 ```
 
-If cuML is missing or fails to import, PCA falls back to scikit-learn on the CPU
-and warns at run time.
+If CuPy is missing or finds no usable CUDA device, PCA falls back to
+scikit-learn on the CPU and warns at run time.
 
 ### CUDA 13 development environment
 
@@ -420,7 +422,7 @@ declared. Install all dependency groups and extras with:
 
 ```bash
 uv sync --all-groups --upgrade --all-extras
-.venv/bin/python -c "import cuml; print(cuml.__version__)"
+.venv/bin/python -c "import cupy as cp; cp.linalg.svd(cp.ones((2, 2))); print('GPU PCA ready')"
 ```
 
 ### Installing from TestPyPI (current release channel)

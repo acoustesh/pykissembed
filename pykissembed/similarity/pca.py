@@ -1,6 +1,6 @@
 """PCA dimensionality reduction and clustering helpers.
 
-Ported from ``mega-scrapper/tests/similarity/pca.py``. Supports GPU (cuML)
+Ported from ``mega-scrapper/tests/similarity/pca.py``. Supports GPU (CuPy)
 with CPU (sklearn) fallback.
 """
 
@@ -17,7 +17,6 @@ from pykissembed.similarity.types import PCAModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from contextlib import AbstractContextManager
 
     from pykissembed.similarity.types import FunctionInfo
 
@@ -42,29 +41,64 @@ class _CupyArray(Protocol):
         """
         ...
 
-    def __getitem__(self, key: object) -> _CupyArray:
-        """Slice/index array.
+    def __matmul__(self, other: _CupyArray) -> _CupyArray:
+        """Matrix-multiply on the device.
 
         Parameters
         ----------
-        key : object
-            Index or slice expression.
+        other : _CupyArray
+            Right-hand device matrix.
 
         Returns
         -------
         _CupyArray
-            The sliced or indexed sub-array.
+            The matrix product.
+        """
+        ...
+
+    def transpose(self) -> _CupyArray:
+        """Return the transposed view.
+
+        Returns
+        -------
+        _CupyArray
+            The array with its axes reversed.
+        """
+        ...
+
+
+@runtime_checkable
+class _CupyLinalg(Protocol):
+    """The single ``cupy.linalg`` function this module calls."""
+
+    def svd(
+        self, a: _CupyArray, *, full_matrices: bool
+    ) -> tuple[_CupyArray, _CupyArray, _CupyArray]:
+        """Compute the singular value decomposition of *a*.
+
+        Parameters
+        ----------
+        a : _CupyArray
+            Matrix to decompose.
+        full_matrices : bool
+            ``False`` returns the reduced factors.
+
+        Returns
+        -------
+        tuple[_CupyArray, _CupyArray, _CupyArray]
+            ``(u, s, vh)``, with the singular values *s* in descending order.
         """
         ...
 
 
 @runtime_checkable
 class _CupyModule(Protocol):
-    """Minimal CuPy module protocol for array conversion operations."""
+    """Minimal CuPy module protocol for array conversion and SVD."""
 
     float32: type[np.float32]
+    linalg: _CupyLinalg
 
-    def asarray(self, a: npt.ArrayLike, dtype: object | None = None) -> object:
+    def asarray(self, a: npt.ArrayLike, dtype: object | None = None) -> _CupyArray:
         """Convert array-like input to CuPy array.
 
         Parameters
@@ -76,30 +110,15 @@ class _CupyModule(Protocol):
 
         Returns
         -------
-        object
-            A CuPy array holding the converted input.
-        """
-        ...
-
-    def cumsum(self, a: object) -> _CupyArray:
-        """Compute cumulative sum.
-
-        Parameters
-        ----------
-        a : object
-            Array to accumulate.
-
-        Returns
-        -------
         _CupyArray
-            Cumulative sum of the input array.
+            A CuPy array holding the converted input.
         """
         ...
 
 
 @runtime_checkable
 class _PCAEstimator(Protocol):
-    """Fit/transform surface shared by cuML and scikit-learn PCA.
+    """Fit/transform surface of scikit-learn PCA.
 
     Deliberately methods-only: ``explained_variance_ratio_`` is not set until
     ``fit()`` has run, so including it would make an unfitted estimator fail
@@ -144,7 +163,7 @@ def _as_pca_estimator(value: object, *, name: str) -> _PCAEstimator:
     Parameters
     ----------
     value : object
-        Candidate estimator from cuML or scikit-learn.
+        Candidate estimator from scikit-learn.
     name : str
         Label used in error messages.
 
@@ -194,22 +213,6 @@ def _explained_variance_ratio(model: object, *, name: str) -> object:
     return ratio
 
 
-def _cupy_output() -> AbstractContextManager[object]:
-    """Force cuML to return CuPy arrays, whatever its global output type is.
-
-    ``cuml.accel`` and ``cuml.set_global_output_type`` switch cuML to host
-    (NumPy) results. That overrides the estimator's own ``output_type`` and
-    breaks the CuPy operations that consume fitted attributes and
-    ``transform()``.
-
-    Returns
-    -------
-    AbstractContextManager[object]
-        Context manager that pins cuML's output type to ``"cupy"``.
-    """
-    return import_module("cuml").using_output_type("cupy")
-
-
 def _load_cupy_module() -> _CupyModule:
     """Load CuPy with runtime validation and typed protocol return.
 
@@ -225,7 +228,7 @@ def _load_cupy_module() -> _CupyModule:
     """
     cp_module = import_module("cupy")
     if not isinstance(cp_module, _CupyModule):
-        msg = "cupy is missing asarray, cumsum or float32"
+        msg = "cupy is missing asarray, linalg or float32"
         raise TypeError(msg)
     return cp_module
 
@@ -346,30 +349,72 @@ def _load_sklearn_kmeans_class() -> Callable[..., object]:
     return kmeans_cls
 
 
-def _get_pca_class() -> tuple[Callable[..., object], bool]:
-    """Get the best available PCA implementation (GPU or CPU).
+def _load_gpu_backend() -> _CupyModule | None:
+    """Return CuPy when it can run an SVD on a CUDA device.
 
     Returns
     -------
-    tuple[Callable[..., object], bool]
-        ``(PCA_class, is_gpu)``; falls back to sklearn when cuML is
-        unavailable or incompatible.
+    _CupyModule | None
+        The CuPy module, or ``None`` when CuPy is not installed or has no
+        usable device, driver or CUDA library; callers then use scikit-learn.
     """
     try:
-        cuml_decomp = import_module("cuml.decomposition")
-        pca_gpu_cls: Callable[..., object] = cuml_decomp.PCA
+        cp = _load_cupy_module()
+        # A 1x1 SVD touches the device and loads cuSOLVER, so a missing
+        # driver or library fails here rather than in the middle of a fit.
+        _ = cp.linalg.svd(cp.asarray([[1.0]], dtype=cp.float32), full_matrices=False)
+    # PEP 758 (Python 3.14) spelling of `except (ImportError, RuntimeError):`.
+    # CuPy reports a missing device, driver or CUDA library as RuntimeError.
+    except ImportError, RuntimeError:
+        return None
+    return cp
 
-        # Test that cuML actually works (catches version mismatches)
-        _ = pca_gpu_cls(n_components=2)
-    # Unparenthesized multi-exception `except` (PEP 758, Python 3.14+) —
-    # equivalent to `except (ImportError, AttributeError):`. Valid syntax
-    # on this project's py314+ baseline even though it reads like the
-    # old (and in Python 3, invalid) Python 2 two-argument form.
-    except ImportError, AttributeError:
-        # AttributeError catches cuML version incompatibilities
-        return _load_sklearn_pca_class(), False
-    else:
-        return pca_gpu_cls, True
+
+class _CupyPCA:
+    """PCA fitted on the GPU with CuPy's reduced SVD.
+
+    The reduced SVD of the centered samples-by-features matrix needs
+    ``O(samples * features + min(samples, features)**2)`` device memory and
+    never forms a features-by-features covariance matrix, so wide inputs fit.
+    Centering and the variance ratios stay on the host, and ``transform``
+    takes and returns NumPy arrays like scikit-learn's PCA.
+    """
+
+    def __init__(self, cp: _CupyModule, x: npt.NDArray[np.float32]) -> None:
+        """Fit the model on *x*.
+
+        Parameters
+        ----------
+        cp : _CupyModule
+            The loaded CuPy module.
+        x : npt.NDArray[np.float32]
+            Samples-by-features embedding matrix.
+        """
+        self._cp = cp
+        self.mean_ = x.mean(axis=0)
+        # ponytail: the SVD also builds U (samples x k), as large as x for tall
+        # inputs; use a covariance eigh there if GPU memory becomes the limit.
+        _, singular, vh = cp.linalg.svd(cp.asarray(x - self.mean_), full_matrices=False)
+        self._components_t = vh.transpose()
+        variance = np.square(_to_numpy_from_cupy(singular, name="singular values"))
+        self.explained_variance_ratio_ = variance / variance.sum()
+
+    def transform(self, x: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.floating[Any]]:
+        """Project *x* onto the fitted components.
+
+        Parameters
+        ----------
+        x : npt.NDArray[np.floating[Any]]
+            Embedding matrix with the fitted feature count.
+
+        Returns
+        -------
+        npt.NDArray[np.floating[Any]]
+            One row per input and one column per component, highest
+            variance first.
+        """
+        centered = self._cp.asarray(x - self.mean_, dtype=self._cp.float32)
+        return _to_numpy_from_cupy(centered @ self._components_t, name="transformed")
 
 
 def fit_pca(
@@ -383,8 +428,8 @@ def fit_pca(
 
     When *pca_cache* and *cache_key* are supplied the result is stored and
     returned from cache on subsequent calls with the same key.
-    GPU inputs with fewer samples than features use reduced SVD to avoid
-    allocating a feature-by-feature covariance matrix.
+    The GPU path uses a reduced SVD, so it never allocates a
+    feature-by-feature covariance matrix.
 
     Parameters
     ----------
@@ -410,8 +455,9 @@ def fit_pca(
     Raises
     ------
     TypeError
-        If the selected backend's PCA class does not expose the expected
-        fit/transform surface, or was not fitted.
+        If the scikit-learn PCA class does not expose the expected
+        fit/transform surface or was not fitted, or the GPU backend returns
+        non-floating arrays.
     """
     # variance_threshold is part of the cache key, not just cache_key: the
     # same embedding set fitted for two different variance targets needs a
@@ -425,40 +471,26 @@ def fit_pca(
     if len(embeddings_cache) < _MIN_EMBEDDINGS_FOR_PCA:
         return None, 0, False
 
-    pca_class, is_gpu = _get_pca_class()
+    cp = _load_gpu_backend()
+    is_gpu = cp is not None
     all_embeddings = np.array(list(embeddings_cache.values()), dtype=np.float32)
     n_samples, n_features = all_embeddings.shape
     max_components = min(n_samples, n_features)
 
-    if is_gpu:
-        cp = _load_cupy_module()
-        all_embeddings_gpu = cp.asarray(all_embeddings)
-        if n_samples < n_features:
-            # cuML PCA's auto/full solvers form a features-by-features
-            # covariance matrix. One IncrementalPCA batch instead performs
-            # exact reduced SVD, using O(samples*features + samples**2) storage.
-            # Keeping all components preserves variance-threshold selection.
-            cuml_decomp = import_module("cuml.decomposition")
-            raw_model = cuml_decomp.IncrementalPCA(
-                n_components=max_components, batch_size=n_samples
-            )
-        else:
-            raw_model = pca_class(n_components=max_components)
-        estimator = _as_pca_estimator(raw_model, name="cuML PCA")
-        with _cupy_output():
-            _ = estimator.fit(all_embeddings_gpu)
-            ratio = _explained_variance_ratio(estimator, name="cuML PCA")
-        cumulative_variance = _to_numpy_from_cupy(cp.cumsum(ratio), name="cumsum")
+    raw_model: object
+    if cp is not None:
+        gpu_model = _CupyPCA(cp, all_embeddings)
+        raw_model = gpu_model
+        ratio = gpu_model.explained_variance_ratio_
     else:
-        raw_model = pca_class(n_components=max_components, random_state=42)
+        raw_model = _load_sklearn_pca_class()(n_components=max_components, random_state=42)
         estimator = _as_pca_estimator(raw_model, name="sklearn PCA")
         _ = estimator.fit(all_embeddings)
-        cumulative_variance = np.cumsum(
-            _to_numpy_float_array(
-                _explained_variance_ratio(estimator, name="sklearn PCA"),
-                name="explained_variance_ratio_",
-            ),
+        ratio = _to_numpy_float_array(
+            _explained_variance_ratio(estimator, name="sklearn PCA"),
+            name="explained_variance_ratio_",
         )
+    cumulative_variance = np.cumsum(ratio)
 
     # searchsorted returns the 0-based index of the first component whose
     # *cumulative* explained variance reaches variance_threshold; +1
@@ -500,21 +532,15 @@ def transform_embeddings_with_pca(
     n_components : int
         Number of leading components to keep.
     is_gpu : bool
-        Whether *pca_model* is a GPU (cuML) model; a CPU model triggers a
+        Whether *pca_model* is a GPU (CuPy) model; a CPU model triggers a
         performance warning.
-
-    Raises
-    ------
-    TypeError
-        If the GPU backend's ``transform()`` does not return a sliceable
-        CuPy array.
     """
     if not is_gpu:
         warnings.warn(
             "\n" + "=" * 60 + "\n"
             "⚠️  WARNING: Using CPU for PCA transform!\n"
-            "    GPU (cuML) is strongly recommended for performance.\n"
-            "    cuML is missing or failed to import.\n"
+            "    GPU (CuPy) is strongly recommended for performance.\n"
+            "    CuPy is missing or found no usable CUDA device.\n"
             '    Install: uv add "pykissembed[gpu]"\n' + "=" * 60,
             stacklevel=2,
         )
@@ -530,24 +556,12 @@ def transform_embeddings_with_pca(
     if not embeddings_to_transform:
         return
 
-    # Backend-specific array creation and transform
-    if is_gpu:
-        cp = _load_cupy_module()
-        emb_array = cp.asarray(embeddings_to_transform, dtype=cp.float32)
-        pca_gpu_model = _as_pca_estimator(pca_model, name="PCA model")
-        with _cupy_output():
-            transformed = pca_gpu_model.transform(emb_array)
-        if not isinstance(transformed, _CupyArray):
-            msg = "cuML transform() must return a sliceable CuPy array"
-            raise TypeError(msg)
-        transformed_slice = transformed[:, :n_components]
-        reduced = _to_numpy_from_cupy(transformed_slice, name="transformed")
-    else:
-        emb_array = np.array(embeddings_to_transform, dtype=np.float32)
-        reduced = _to_numpy_float_array(
-            pca_model.transform(emb_array)[:, :n_components],
-            name="transformed",
-        )
+    # Both backends take and return NumPy; the GPU model moves data itself.
+    emb_array = np.array(embeddings_to_transform, dtype=np.float32)
+    reduced = _to_numpy_float_array(
+        pca_model.transform(emb_array)[:, :n_components],
+        name="transformed",
+    )
 
     # Assign back
     for idx, emb_idx in enumerate(indices):

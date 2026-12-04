@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class PCAModel(Protocol):
-    """Structural type for a fitted PCA model (sklearn or cuML).
+    """Structural type for a fitted PCA model (sklearn or CuPy).
 
     Runtime-checkable so callers can validate an estimator returned by an
     untyped backend. ``isinstance`` against it proves ``transform`` exists,

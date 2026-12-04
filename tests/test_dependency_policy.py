@@ -121,7 +121,7 @@ def test_manifests_have_no_forbidden_dependencies(manifest: Path) -> None:
 
 @pytest.mark.parametrize("lockfile", LOCKFILES)
 def test_locks_have_no_forbidden_distributions(lockfile: Path) -> None:
-    """Lockfiles permit GPU dependencies only through the optional cuML graph."""
+    """Lockfiles permit GPU dependencies only through the optional CuPy graph."""
     data = tomllib.loads(lockfile.read_text(encoding="utf-8"))
     packages = {
         str(package["name"]).lower().replace("_", "-"): package for package in data["package"]
@@ -130,7 +130,7 @@ def test_locks_have_no_forbidden_distributions(lockfile: Path) -> None:
     if lockfile == LOCKFILES[0]:
         root = packages["pykissembed"]
         optional = root.get("optional-dependencies", {})
-        gpu_roots = [item for item in optional.get("gpu", []) if item["name"] == "cuml-cu13"]
+        gpu_roots = [item for item in optional.get("gpu", []) if item["name"] == "cupy-cuda13x"]
         if gpu_roots:
             other_roots = [
                 *root.get("dependencies", []),
