@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from pathlib import Path
 
+from pykissembed import lang_ts
 from pykissembed.baselines_engine import (
     BaselineEnvelope,
     locked_envelope,
@@ -28,8 +29,7 @@ from pykissembed.baselines_engine import (
     save_envelope,
 )
 from pykissembed.config import get_config
-from pykissembed.paths import is_test_path, warn_non_utf8
-from pykissembed.paths import iter_py_files as _iter_py_files
+from pykissembed.paths import is_test_path, iter_source_files, warn_non_utf8
 from pykissembed.similarity.complexity import AnalyzerError, call_analyzer
 from pykissembed.wrapper_analysis import (
     decorator_name,
@@ -112,8 +112,14 @@ def _extract_items_with_docstrings(
         (``@overload``-decorated functions excluded), giving its name,
         line number, whether it has a docstring, and its kind
         (``"class"`` or ``"function"``). Empty if the file can't be read
-        as UTF-8 or fails to parse as valid Python.
+        as UTF-8 or fails to parse as valid Python. For TypeScript and
+        JavaScript files the docstring is the attached ``/** */`` block.
     """
+    if file_path.suffix != ".py":
+        return [
+            (unit.name, unit.start_line, bool(unit.jsdoc), unit.kind)
+            for unit in lang_ts.file_units(file_path)
+        ]
     results: list[tuple[str, int, bool, str]] = []
     try:
         source = file_path.read_text(encoding="utf-8")
@@ -204,8 +210,11 @@ def _get_cc(file_path: Path) -> list[tuple[str, int, int]]:
         One tuple per block radon reports, giving its name, line
         number, and cyclomatic complexity. Empty if radon isn't
         installed, the file can't be read as UTF-8, or the file fails
-        to parse.
+        to parse. TypeScript and JavaScript files are measured by
+        :mod:`pykissembed.lang_ts` instead of radon.
     """
+    if file_path.suffix != ".py":
+        return lang_ts.function_complexities(file_path, "cc")
     cc_visit_fn = _load_callable("radon.complexity", "cc_visit")
     if cc_visit_fn is None:
         return []
@@ -244,8 +253,11 @@ def _get_cog(file_path: Path) -> list[tuple[str, int, int]]:
         One tuple per function complexipy reports, giving its name,
         starting line number, and cognitive complexity. Empty if
         complexipy isn't installed, its analysis raises, or the result
-        has no ``functions`` attribute.
+        has no ``functions`` attribute. TypeScript and JavaScript files are
+        measured by :mod:`pykissembed.lang_ts` instead of complexipy.
     """
+    if file_path.suffix != ".py":
+        return lang_ts.function_complexities(file_path, "cognitive")
     # pykissembed.similarity.complexity has already loaded complexipy on the
     # main thread (see the note there), so this returns the cached module.
     file_complexity = _load_callable("complexipy", "file_complexity")
@@ -535,10 +547,11 @@ class TestDocstringCoverage:
 
             all_missing: dict[str, list[str]] = {}
             violations: list[str] = []
+            config = get_config()
             for base_dir in pykissembed_paths:
-                rel_dir = str(base_dir.relative_to(get_config().root))
+                rel_dir = str(base_dir.relative_to(config.root))
                 missing: list[str] = []
-                for py_file in _iter_py_files(base_dir):
+                for py_file in iter_source_files(base_dir, config.source_suffixes):
                     items = _extract_items_with_docstrings(py_file)
                     for name, line_no, has_docstring, kind in items:
                         if not has_docstring:
@@ -590,9 +603,10 @@ class TestLineCount:
             line_baselines = read_int_map(envelope.data, "line_baselines")
             violations: list[str] = []
             current_counts: dict[str, int] = {}
+            config = get_config()
             for base_dir in pykissembed_paths:
-                for py_file in _iter_py_files(base_dir):
-                    rel = py_file.relative_to(get_config().root)
+                for py_file in iter_source_files(base_dir, config.source_suffixes):
+                    rel = py_file.relative_to(config.root)
                     key = str(rel)
                     count = _get_line_count(py_file)
                     current_counts[key] = count
@@ -647,9 +661,10 @@ class TestCyclomaticComplexity:
             cog_violations: list[tuple[str, str]] = []
             current_cc: dict[str, int] = {}
             current_cog: dict[str, int] = {}
+            config = get_config()
             for base_dir in pykissembed_paths:
-                for py_file in _iter_py_files(base_dir):
-                    rel = py_file.relative_to(get_config().root)
+                for py_file in iter_source_files(base_dir, config.source_suffixes):
+                    rel = py_file.relative_to(config.root)
                     cc_current, cc_found = _collect_metric_results(
                         rel,
                         _get_cc(py_file),
@@ -770,7 +785,9 @@ class TestMaintainabilityIndex:
             violations: list[str] = []
             current_mi: dict[str, float] = {}
             for base_dir in pykissembed_paths:
-                for py_file in _iter_py_files(base_dir):
+                # MI is radon's Python-only formula; it has no TypeScript
+                # counterpart, and radon scores unparsable files 0.0.
+                for py_file in iter_source_files(base_dir, frozenset({".py"})):
                     if is_test_path(py_file, config.root):
                         continue
                     rel = py_file.relative_to(config.root)

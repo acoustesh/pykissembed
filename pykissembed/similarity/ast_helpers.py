@@ -13,8 +13,9 @@ import io
 import tokenize
 from typing import TYPE_CHECKING
 
+from pykissembed import lang_ts
 from pykissembed.config import get_config
-from pykissembed.paths import resolve_paths, should_skip
+from pykissembed.paths import is_test_path, iter_source_files, resolve_paths
 from pykissembed.similarity.types import FunctionInfo
 
 if TYPE_CHECKING:
@@ -380,6 +381,61 @@ def _extract_function_from_node(
     )
 
 
+def _jsdoc_prose(jsdoc: str) -> str:
+    """Return the text of a ``/** ... */`` block without its comment markers.
+
+    Parameters
+    ----------
+    jsdoc : str
+        Raw JSDoc block, or ``""``.
+
+    Returns
+    -------
+    str
+        The block's lines with ``/**``, ``*/`` and leading ``*`` removed,
+        the TypeScript counterpart of a Python docstring's text.
+    """
+    body = jsdoc.removeprefix("/**").removesuffix("*/")
+    return "\n".join(line.strip().removeprefix("*").strip() for line in body.split("\n")).strip()
+
+
+def _function_info_from_unit(unit: lang_ts.Unit, file_name: str) -> FunctionInfo:
+    """Build the similarity record of one TypeScript/JavaScript unit.
+
+    Mirrors :func:`_extract_function_from_node`: ``hash`` covers the
+    comment- and layout-free token text, and ``text_for_embedding`` holds the
+    signature, JSDoc, and comments.
+
+    Parameters
+    ----------
+    unit : lang_ts.Unit
+        Unit extracted by :mod:`pykissembed.lang_ts`.
+    file_name : str
+        Display name recorded for the file.
+
+    Returns
+    -------
+    FunctionInfo
+        The record the similarity pipeline embeds and compares.
+    """
+    parts = [unit.signature, *([unit.jsdoc] if unit.jsdoc else [])]
+    _append_unique_comment_lines(parts, list(unit.comments))
+    text_for_embedding = "\n".join(parts)
+    return FunctionInfo(
+        name=unit.name,
+        file=file_name,
+        start_line=unit.start_line,
+        end_line=unit.end_line,
+        loc=unit.loc,
+        hash=compute_content_hash(unit.ast_text),
+        text=unit.text,
+        text_for_embedding=text_for_embedding,
+        text_hash=compute_content_hash(text_for_embedding),
+        ast_text=unit.ast_text,
+        docstring=_jsdoc_prose(unit.jsdoc),
+    )
+
+
 def _extract_functions_from_source(
     source: str,
     file_path: Path,
@@ -405,12 +461,18 @@ def _extract_functions_from_source(
         List of extracted FunctionInfo objects; empty when parsing fails.
     """
     functions: list[FunctionInfo] = []
+    file_name = f"{file_prefix}{file_path.name}" if file_prefix else file_path.name
+    if file_path.suffix != ".py":
+        # Constructors are skipped like __init__: initialisation is similar by nature.
+        return [
+            _function_info_from_unit(unit, file_name)
+            for unit in lang_ts.analyse(source, file_path.suffix).units
+            if unit.loc >= min_loc and unit.name.rpartition(".")[2] != "constructor"
+        ]
     try:
         tree = ast.parse(source, filename=str(file_path))
     except SyntaxError:
         return functions
-
-    file_name = f"{file_prefix}{file_path.name}" if file_prefix else file_path.name
 
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
@@ -454,13 +516,14 @@ def extract_function_infos(
         if not paths:
             return []
         directory = paths[0]
-    glob_fn = directory.rglob if recursive else directory.glob
+    files = iter_source_files(directory, get_config().source_suffixes, recursive=recursive)
     return [
         fn
-        for p in glob_fn("*.py")
-        if not p.name.startswith("__")
-        and not any(p.name.startswith(ep) for ep in exclude_prefixes)
-        and not should_skip(p, directory)
+        for p in files
+        if not any(p.name.startswith(ep) for ep in exclude_prefixes)
+        # TypeScript tests sit beside the code (`*.test.ts`, `__tests__/`);
+        # Python tests already live outside the configured source paths.
+        and not (p.suffix != ".py" and is_test_path(p, directory))
         for fn in _extract_functions_from_source(
             p.read_text(encoding="utf-8"),
             p,

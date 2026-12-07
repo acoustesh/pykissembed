@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -10,7 +12,7 @@ import requests
 
 from pykissembed import jev
 from pykissembed.checks import jev_docstring_audit
-from pykissembed.config import PyqtestConfig, reset_config_cache
+from pykissembed.config import LANGUAGE_SUFFIXES, PyqtestConfig, reset_config_cache
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -164,6 +166,70 @@ def _run_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         update_baselines=False,
         cached_only=False,
     )
+
+
+def _run_typescript_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, require_jsdoc: bool
+) -> list[str]:
+    """Run the audit on one documented and one undocumented TS function.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Test workspace root.
+    monkeypatch : pytest.MonkeyPatch
+        Pytest monkeypatch fixture.
+    require_jsdoc : bool
+        The ``jev_require_jsdoc`` setting under test.
+
+    Returns
+    -------
+    list[str]
+        Symbols sent to Jev; the audit's failure propagates as an exception.
+    """
+    src = tmp_path / "src"
+    src.mkdir()
+    _ = (src / "a.ts").write_text(
+        "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
+        "export function bare() { return 1; }\n",
+        encoding="utf-8",
+    )
+    config = PyqtestConfig(
+        paths=["src"], languages=["typescript"], jev_require_jsdoc=require_jsdoc, root=tmp_path
+    )
+    reset_config_cache()
+    monkeypatch.setattr(jev_docstring_audit, "get_config", lambda: config)
+    monkeypatch.setattr(jev, "get_config", lambda: config)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
+    sent: list[str] = []
+
+    def post(*_args: object, json: dict[str, dict[str, str]], **_kwargs: object) -> _Response:
+        sent.append(json["state"]["symbol"])
+        return _Response(_answers_response(_PASS_LEVEL))
+
+    monkeypatch.setattr(requests, "post", post)
+    jev_docstring_audit.TestJevDocstringAudit.test_jev_docstring_audit(
+        [src], update_baselines=False, cached_only=False
+    )
+    return sent
+
+
+def test_undocumented_typescript_symbols_are_skipped_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing JSDoc is left to the coverage and TSDoc gates; the rest is graded."""
+    assert _run_typescript_audit(tmp_path, monkeypatch, require_jsdoc=False) == ["twice"]
+
+
+def test_require_jsdoc_fails_undocumented_typescript_symbols(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With ``jev_require_jsdoc`` a missing JSDoc is level 0, as a missing docstring is."""
+    with pytest.raises(pytest.fail.Exception) as failure:
+        _ = _run_typescript_audit(tmp_path, monkeypatch, require_jsdoc=True)
+    message = str(failure.value)
+    assert "src/a.ts:4 bare(function) — level 0.00/5" in message
+    assert "twice" not in message
 
 
 def test_failure_header_names_bars_and_model(
@@ -400,6 +466,70 @@ def test_test_directories_are_excluded_from_state(tmp_path: Path) -> None:
     states = jev.extract_symbol_states(tmp_path, root=tmp_path)
 
     assert [state.file_key for state in states] == ["pkg/m.py"]
+
+
+def test_typescript_states_carry_their_jsdoc(tmp_path: Path) -> None:
+    """A TS symbol's state starts with its JSDoc; TS test files are skipped."""
+    (tmp_path / "__tests__").mkdir()
+    _ = (tmp_path / "a.ts").write_text(
+        "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
+        "export function bare() { return 1; }\n",
+        encoding="utf-8",
+    )
+    _ = (tmp_path / "a.test.ts").write_text("export function t() {}\n", encoding="utf-8")
+    _ = (tmp_path / "__tests__" / "b.ts").write_text("export function u() {}\n", encoding="utf-8")
+
+    states = jev.extract_symbol_states(
+        tmp_path, root=tmp_path, suffixes=LANGUAGE_SUFFIXES["typescript"]
+    )
+
+    assert [(s.file_key, s.symbol, s.lineno, s.has_docstring) for s in states] == [
+        ("a.ts", "twice", 2, True),
+        ("a.ts", "bare", 4, False),
+    ]
+    assert states[0].source.startswith("/** Doubles a number. */\nfunction twice")
+    # The default stays Python-only, so docfix and old callers never see TS.
+    assert jev.extract_symbol_states(tmp_path, root=tmp_path) == []
+
+
+def test_typescript_symbols_get_the_tsdoc_rubric_and_library_bar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rubric follows the file's language; ``Test*`` names in TS are library code."""
+    asked: list[dict[str, dict[str, object]]] = []
+
+    def fake_ask(
+        _state: jev.SymbolState, questions: dict[str, dict[str, object]], **_kwargs: object
+    ) -> jev.Grade:
+        asked.append(questions)
+        return (5.0, 1.0)
+
+    monkeypatch.setattr(jev_docstring_audit, "ask_jev", fake_ask)
+    states = [
+        jev.SymbolState(
+            file_key=name,
+            symbol="TestimonialCard",
+            kind="function",
+            lineno=1,
+            source="",
+            has_docstring=True,
+        )
+        for name in ("pkg/a.py", "src/a.tsx")
+    ]
+    with closing(sqlite3.connect(":memory:")) as conn:
+        for state in states:
+            _ = jev_docstring_audit.symbol_grade(state, api_key=None, conn=conn)
+
+    python_rubric, ts_rubric = (q["docstring_score"]["instructions"] for q in asked)
+    assert isinstance(python_rubric, str)
+    assert isinstance(ts_rubric, str)
+    assert "NumPy" in python_rubric
+    assert "TSDoc" in ts_rubric
+    assert "NumPy" not in ts_rubric
+    assert asked[0]["docstring_score"]["criteria"] == asked[1]["docstring_score"]["criteria"]
+    python_bar, ts_bar = (jev_docstring_audit.min_score_for(state, {}) for state in states)
+    assert python_bar == pytest.approx(jev_docstring_audit.DEFAULT_TEST_MIN_SCORE)
+    assert ts_bar == pytest.approx(jev_docstring_audit.DEFAULT_MIN_SCORE)
 
 
 def test_request_targets_decisions_api_with_score_question(

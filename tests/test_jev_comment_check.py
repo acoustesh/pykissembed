@@ -43,6 +43,7 @@ def _run_check(
     *,
     score: float,
     confidence: float | None = None,
+    filename: str = "module.py",
 ) -> list[str]:
     """Run the consumer check on one source file with a canned score.
 
@@ -53,8 +54,9 @@ def _run_check(
     """
     src = tmp_path / "src"
     src.mkdir()
-    _ = (src / "module.py").write_text(source, encoding="utf-8")
-    config = PyqtestConfig(paths=["src"], root=tmp_path)
+    _ = (src / filename).write_text(source, encoding="utf-8")
+    languages = ["python"] if filename.endswith(".py") else ["typescript"]
+    config = PyqtestConfig(paths=["src"], languages=languages, root=tmp_path)
     monkeypatch.setattr(jev_comment_audit, "get_config", lambda: config)
     monkeypatch.setattr(jev, "get_config", lambda: config)
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
@@ -167,6 +169,23 @@ def test_undocumented_function_is_sent(
 ) -> None:
     """Missing docstrings do not short-circuit the comment audit."""
     assert _run_check(tmp_path, monkeypatch, "def bare():\n    return 1\n", score=4.0) == ["bare"]
+
+
+def test_typescript_functions_are_sent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TS methods and bound arrow functions are graded; the class itself is not."""
+    source = (
+        "export class Greeter {\n"
+        "  greet(): string {\n"
+        '    return "hello";\n'
+        "  }\n"
+        "}\n\n"
+        'export const farewell = (): string => "bye";\n'
+    )
+    sent = _run_check(tmp_path, monkeypatch, source, score=4.0, filename="module.ts")
+    assert set(sent) == {"Greeter.greet", "farewell"}
 
 
 def test_comment_rubric_has_ordered_five_levels() -> None:

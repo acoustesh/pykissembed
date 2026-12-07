@@ -8,15 +8,14 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
-from typing import override
 
 import pytest
 
 from pykissembed.baselines_engine import locked_envelope, read_int_map, save_envelope
 from pykissembed.checks.lint_typecheck import parse_tool_json
 from pykissembed.config import get_config
+from pykissembed.node_tools import Diagnostic
 from pykissembed.paths import TEST_DIRS, include_notebooks
 
 # ruff's exit status for a configuration or usage error (as opposed to
@@ -24,26 +23,9 @@ from pykissembed.paths import TEST_DIRS, include_notebooks
 _RUFF_USAGE_ERROR = 2
 
 
-@dataclass(frozen=True, slots=True)
-class DocstringViolation:
-    """A single docstring format violation."""
-
-    file: str
-    line: int
-    column: int
-    code: str
-    message: str
-
-    @override
-    def __str__(self) -> str:
-        """Format the violation as a single report line.
-
-        Returns
-        -------
-        str
-            ``file:line:column code message``.
-        """
-        return f"{self.file}:{self.line}:{self.column} {self.code} {self.message}"
+# A single docstring format violation; the record is shared with the
+# TypeScript gates, which ratchet ESLint findings the same way.
+DocstringViolation = Diagnostic
 
 
 def _run_ruff(ruff: str, args: list[str], *, preview: bool) -> subprocess.CompletedProcess[str]:
@@ -257,6 +239,12 @@ def _classify_docstring_violations(
     return current_counts, regressions, new_files
 
 
+# Public re-exports for the TypeScript gates, which ratchet ESLint and tsc
+# findings per file exactly like ruff's; see run_ruff_docstring_check above.
+group_violations_by_file = _group_violations_by_file
+classify_violations = _classify_docstring_violations
+
+
 def _count_violations_by_code(
     by_file: dict[str, list[DocstringViolation]],
 ) -> dict[str, int]:
@@ -300,12 +288,21 @@ def _violation_headers(heading: str, entries: list[str]) -> list[str]:
     return [heading, *headers, ""]
 
 
+_RUFF_HINT = (
+    "Run `ruff check --select=D <file>` for full details, "
+    "or `ruff check --fix --select=D <file>` to auto-fix."
+)
+
+
 def _docstring_failure_message(
     by_file: dict[str, list[DocstringViolation]],
     regressions: list[str],
     new_files: list[str],
+    *,
+    title: str = "Docstring format",
+    hint: str = _RUFF_HINT,
 ) -> str:
-    """Format the summary emitted for docstring-format baseline failures.
+    """Format the summary emitted for per-file ratchet failures.
 
     Parameters
     ----------
@@ -315,6 +312,10 @@ def _docstring_failure_message(
         Formatted messages for files exceeding their baseline.
     new_files : list[str]
         Formatted messages for files with no baseline.
+    title : str
+        Gate name opening the summary line.
+    hint : str
+        Closing line telling the reader how to see or fix the details.
 
     Returns
     -------
@@ -325,18 +326,18 @@ def _docstring_failure_message(
     n_files = len(regressions) + len(new_files)
     top_codes = sorted(_count_violations_by_code(by_file).items(), key=lambda item: -item[1])[:5]
     lines = [
-        f"Docstring format: {total_violations} violation(s) across {n_files} file(s).",
+        f"{title}: {total_violations} violation(s) across {n_files} file(s).",
         "",
         "Top error codes: " + ", ".join(f"{code}={count}" for code, count in top_codes),
         "",
     ]
     lines.extend(_violation_headers("--- Regressions (exceeds baseline) ---", regressions))
     lines.extend(_violation_headers("--- New violations (no baseline) ---", new_files))
-    lines.append(
-        "Run `ruff check --select=D <file>` for full details, "
-        "or `ruff check --fix --select=D <file>` to auto-fix."
-    )
+    lines.append(hint)
     return "\n".join(lines)
+
+
+failure_message = _docstring_failure_message
 
 
 class TestDocstringFormat:

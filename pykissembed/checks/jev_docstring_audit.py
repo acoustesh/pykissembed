@@ -2,8 +2,10 @@
 
 Sends each documented function/class source to the OpenRouter Decisions API
 and asks a score question on an ordered 0-5 docstring rubric. The code is the
-source of truth when checking docstring claims. Valid responses are cached by
-the exact state and question text.
+source of truth when checking docstring claims. TypeScript and JavaScript
+symbols are graded on a TSDoc content rubric with the same 0-5 ladder; those
+without JSDoc are skipped unless ``jev_require_jsdoc`` is set. Valid responses
+are cached by the exact state and question text.
 
 A symbol fails when its score is below ``min_score`` in
 ``tests/baselines/jev_docstring_audit.json``, unless the model's confidence
@@ -30,6 +32,7 @@ converted to 0-5::
 from __future__ import annotations
 
 from functools import partial
+from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 import pytest
@@ -49,6 +52,8 @@ from pykissembed.jev_audit import AuditSpec, run_audit
 if TYPE_CHECKING:
     from pathlib import Path
     from sqlite3 import Connection
+
+    from pykissembed.config import PyqtestConfig
 
 BASELINE_FILENAME = "jev_docstring_audit.json"
 
@@ -260,6 +265,108 @@ _QUESTIONS: dict[str, dict[str, object]] = {
     },
 }
 
+# The TSDoc rubric grades content only: eslint-plugin-tsdoc and
+# eslint-plugin-jsdoc already own syntax and tag format (test_tsdoc_format),
+# so a format slip must not be double-counted here. It reuses the 0-5 ladder
+# above so both languages share one bar.
+_TSDOC_GUIDANCE = """\
+What the TSDoc comment must say:
+
+- Summary: required. The first paragraph says what the declaration does.
+- `@param`: required for each parameter whose meaning is not obvious from
+  its name and type. The signature already carries the types, so a type in
+  braces is never required.
+- `@returns`: required when the returned value needs explaining.
+  Unnecessary for `void`, `Promise<void>`, a self-evident value, a class,
+  or a React component that returns JSX.
+- `@throws`: required when the code deliberately throws (or rejects) an
+  error it does not catch; errors that merely propagate need no tag.
+- `@remarks`: expected when the code has side effects the summary does not
+  mention, such as I/O, mutation of an argument, navigation, or global state.
+
+Optional. Absent optional content is never a violation: `@example`,
+`@see`, `@defaultValue`, `@typeParam`, and `@deprecated` (unless the code
+is deprecated). Props already documented on a component's props type need
+not be repeated. The comment may be written in any natural language: grade
+its accuracy and completeness, never the language it is written in."""
+
+_TSDOC_SEVERITY_GUIDANCE = """\
+Rate every defect on this scale:
+
+0 - No violation.
+    A valid omission, or a requirement that does not apply. Examples:
+    missing optional tags; no `@returns` for a procedure or component.
+1 - Minor.
+    Cosmetic only: the meaning stays clear. Examples: capitalization,
+    punctuation, awkward wording.
+2 - Moderate.
+    A local completeness defect. Examples: a non-obvious parameter left
+    undocumented; a missing `@throws` or `@remarks` the code calls for.
+3 - Major.
+    Documentation that substantially misleads. Examples: a summary that
+    describes different behaviour; wrong units, defaults, or return values;
+    a documented parameter the code does not have.
+
+Validate optional content when it is present: an `@example` that would not
+compile, or an `@see` naming the wrong symbol, is a real defect."""
+
+_INSTRUCTIONS_TS = (
+    "Grade the TSDoc comment of this TypeScript or JavaScript function, method, "
+    "component or class. Treat the code as the source of truth and judge only "
+    "the documentation's content, never the code quality or the comment's tag "
+    "syntax. Collect every Error, Inaccuracy, Omission and Deviation, rate each "
+    "on the severity scale, then pick the one matching level.\n\n"
+    + _TSDOC_GUIDANCE
+    + "\n\n"
+    + _TSDOC_SEVERITY_GUIDANCE
+)
+
+_QUESTIONS_TS: dict[str, dict[str, object]] = {
+    _SCORE_QUESTION_ID: {
+        "type": "score",
+        "instructions": _INSTRUCTIONS_TS,
+        "criteria": list(_SCORE_LEVELS),
+    },
+}
+
+
+def _is_python(state: SymbolState) -> bool:
+    """Return whether *state* comes from a Python file.
+
+    Parameters
+    ----------
+    state : SymbolState
+        The symbol being graded.
+
+    Returns
+    -------
+    bool
+        ``True`` for ``.py`` files; anything else is TypeScript/JavaScript.
+    """
+    return PurePath(state.file_key).suffix == ".py"
+
+
+def _is_audited(state: SymbolState, config: PyqtestConfig) -> bool:
+    """Return whether the docstring audit covers *state*.
+
+    Parameters
+    ----------
+    state : SymbolState
+        The symbol under consideration.
+    config : PyqtestConfig
+        Project configuration; ``jev_require_jsdoc`` decides the TypeScript case.
+
+    Returns
+    -------
+    bool
+        ``True`` for every Python symbol and every documented TypeScript symbol.
+        An undocumented TypeScript symbol is audited, and fails at level 0, only
+        when ``jev_require_jsdoc`` is set. Otherwise the docstring-coverage gate
+        (all symbols, per directory) and the TSDoc gate (exports, per file) own
+        missing JSDoc, since this audit has no ratchet of its own.
+    """
+    return state.has_docstring or _is_python(state) or config.jev_require_jsdoc
+
 
 def _evaluate_symbol(level: float, min_score: float) -> bool:
     """Return whether an expected level clears the configured minimum.
@@ -321,7 +428,9 @@ def _min_score_for(state: SymbolState, data: object) -> float:
     float
         ``test_min_score`` for test code, otherwise ``min_score``.
     """
-    if is_test_symbol(state.symbol):
+    # The Test* convention is pytest's: a TS component named TestimonialCard
+    # is library code, and TS test files are never extracted at all.
+    if _is_python(state) and is_test_symbol(state.symbol):
         return _read_threshold(data, _TEST_MIN_SCORE_KEY, DEFAULT_TEST_MIN_SCORE)
     return _read_threshold(data, _MIN_SCORE_KEY, DEFAULT_MIN_SCORE)
 
@@ -370,7 +479,8 @@ def symbol_grade(state: SymbolState, *, api_key: str | None, conn: Connection) -
     """
     if not state.has_docstring:
         return _LEVEL_NO_DOCTRING, None
-    return ask_jev(state, _QUESTIONS, parse=_parse_grade, api_key=api_key, conn=conn)
+    questions = _QUESTIONS if _is_python(state) else _QUESTIONS_TS
+    return ask_jev(state, questions, parse=_parse_grade, api_key=api_key, conn=conn)
 
 
 def is_failing(grade: Grade, min_score: float) -> bool:
@@ -451,6 +561,7 @@ _AUDIT = AuditSpec(
     },
     symbol_kinds=frozenset({"function", "class"}),
     empty_message="No auditable functions or classes found",
+    include=_is_audited,
     grade=symbol_grade,
     failure_line=_docstring_failure_line,
     bar_text=_docstring_bar_text,

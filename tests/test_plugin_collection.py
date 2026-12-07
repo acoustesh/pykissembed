@@ -343,7 +343,7 @@ class TestPluginEntryPoint:
     def test_check_stems_are_frozenset() -> None:
         """``_CHECK_STEMS`` is an immutable set of check module stems."""
         assert isinstance(_CHECK_STEMS, frozenset)
-        # All eight check modules must be listed.
+        # All nine check modules must be listed.
         assert {
             "code_complexity",
             "code_similarity",
@@ -353,6 +353,7 @@ class TestPluginEntryPoint:
             "jev_docstring_audit",
             "lint_typecheck",
             "no_suppressions",
+            "typescript",
         } == set(_CHECK_STEMS)
 
     @staticmethod

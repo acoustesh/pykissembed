@@ -138,13 +138,16 @@ def generate_file_split_proposal(file_path: Path, baselines: dict[str, object]) 
         f"  {'─' * 60}",
         f"  (Using PCA with {n_components} components explaining {pca_variance_pct}% variance)",
         "",
-        f"  File 1: {base_name}_part1.py ({len(clusters[0])} functions/classes)",
+        f"  File 1: {base_name}_part1{file_path.suffix} ({len(clusters[0])} functions/classes)",
     ]
 
     lines.extend(
         f"    - {func.name} (lines {func.start_line}-{func.end_line})" for func in clusters[0]
     )
-    lines.extend(("", f"  File 2: {base_name}_part2.py ({len(clusters[1])} functions/classes)"))
+    lines.extend((
+        "",
+        f"  File 2: {base_name}_part2{file_path.suffix} ({len(clusters[1])} functions/classes)",
+    ))
     lines.extend(
         f"    - {func.name} (lines {func.start_line}-{func.end_line})" for func in clusters[1]
     )

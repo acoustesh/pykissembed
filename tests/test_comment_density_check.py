@@ -122,3 +122,65 @@ def test_density_uses_only_nonblank_code_lines(
         [tmp_path],
         update_baselines=False,
     )
+
+
+def _typescript_density(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]
+) -> None:
+    for relative, text in files.items():
+        path = tmp_path / "src" / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _ = path.write_text(text, encoding="utf-8")
+    config = PyqtestConfig(paths=["src"], languages=["typescript"], root=tmp_path)
+    monkeypatch.setattr(comment_density, "get_config", lambda: config)
+    comment_density.TestCommentDensity.test_comment_density(
+        [tmp_path / "src"], update_baselines=False
+    )
+
+
+_TS_BODY = "".join(f"  const v{index} = {index} * x;\n" for index in range(18))
+
+
+def test_typescript_line_comments_count_and_jsdoc_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``//`` lines raise density; a long ``/** */`` block does not."""
+    jsdoc = "/**\n" + " * Explains.\n" * 30 + " */\n"
+    undocumented = f"{jsdoc}export function f(x: number) {{\n{_TS_BODY}  return x;\n}}\n"
+    with pytest.raises(
+        pytest.fail.Exception, match=r"src/module\.ts: density=0\.0% \(sloc=21, comments=0\)"
+    ):
+        _typescript_density(tmp_path, monkeypatch, {"module.ts": undocumented})
+
+
+def test_typescript_comments_inside_jsx_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """JSX ``{/* */}`` comments are comments; markup lines are code.
+
+    1 comment line over 19 code lines (12 rows, 6 structural lines, and the
+    comment's own braces) is 5.3%.
+    """
+    markup = "".join(f"      <li key={{{index}}}>{index}</li>\n" for index in range(12))
+    component = (
+        "export function List() {\n"
+        "  return (\n"
+        "    <ul>\n"
+        "      {/* Static rows keep the order stable. */}\n"
+        f"{markup}"
+        "    </ul>\n"
+        "  );\n"
+        "}\n"
+    )
+    _typescript_density(tmp_path, monkeypatch, {"List.tsx": component})
+
+
+def test_typescript_tests_are_exempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Colocated TypeScript tests are not scored."""
+    bare = f"export function f(x: number) {{\n{_TS_BODY}  return x;\n}}\n"
+    commented = f"export function g(x: number) {{\n  // Scale each term by its index;\n  // the caller sums them.\n{_TS_BODY}  return x;\n}}\n"
+    _typescript_density(
+        tmp_path,
+        monkeypatch,
+        {"module.ts": commented, "module.test.ts": bare, "__tests__/helper.ts": bare},
+    )

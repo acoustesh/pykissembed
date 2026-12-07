@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pykissembed.config import (
+    PyqtestConfig,
     _auto_detect,
     _coerce_str_list,
     _require_nonnegative_int,
     _require_str_list,
     load_config,
 )
-from pykissembed.paths import iter_py_files
+from pykissembed.paths import is_test_path, iter_py_files, iter_source_files
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -344,3 +345,104 @@ class TestIterPyFiles:
             encoding="utf-8",
         )
         assert [p.relative_to(base).as_posix() for p in iter_py_files(base)] == ["real_module.py"]
+
+
+class TestLanguages:
+    """Tests for the ``languages`` and ``eslint_rules`` settings."""
+
+    @staticmethod
+    def _load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: str) -> PyqtestConfig:
+        _ = (tmp_path / "pyproject.toml").write_text(
+            "[tool.pykissembed]\n" + dedent(block), encoding="utf-8"
+        )
+        monkeypatch.chdir(tmp_path)
+        return load_config()
+
+    def test_defaults_to_python_only(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without ``languages`` only ``.py`` files are measured, as before."""
+        config = self._load(tmp_path, monkeypatch, 'paths = ["src"]\n')
+        assert config.languages == ["python"]
+        assert config.source_suffixes == frozenset({".py"})
+        assert config.eslint_rules == {}
+
+    def test_typescript_adds_its_suffixes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``typescript`` covers TypeScript and JavaScript module suffixes."""
+        config = self._load(
+            tmp_path,
+            monkeypatch,
+            """
+            languages = ["python", "typescript"]
+            eslint_rules = { "@stylistic/semi" = ["error", "never"] }
+            """,
+        )
+        assert {".py", ".ts", ".tsx", ".mjs", ".js"} <= config.source_suffixes
+        assert config.eslint_rules == {"@stylistic/semi": ["error", "never"]}
+
+    @pytest.mark.parametrize("value", ['["typscript"]', "[]"])
+    def test_unknown_or_empty_languages_raise(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        """A typo must fail loudly instead of switching a language's gates off."""
+        with pytest.raises(ValueError, match="languages"):
+            _ = self._load(tmp_path, monkeypatch, f"languages = {value}\n")
+
+    @pytest.mark.parametrize(
+        ("block", "expected"), [("", False), ("jev_require_jsdoc = true\n", True)]
+    )
+    def test_jev_require_jsdoc(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: str, *, expected: bool
+    ) -> None:
+        """TS symbols without JSDoc are skipped by the Jev audit unless opted in."""
+        assert self._load(tmp_path, monkeypatch, block).jev_require_jsdoc is expected
+
+    def test_jev_require_jsdoc_must_be_a_boolean(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A string such as ``"false"`` is truthy, so it is rejected."""
+        with pytest.raises(TypeError, match="jev_require_jsdoc"):
+            _ = self._load(tmp_path, monkeypatch, 'jev_require_jsdoc = "false"\n')
+
+    def test_eslint_rules_must_be_a_table(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``eslint_rules`` is a table of rule settings."""
+        with pytest.raises(TypeError, match="eslint_rules"):
+            _ = self._load(tmp_path, monkeypatch, 'eslint_rules = ["semi"]\n')
+
+
+class TestIterSourceFiles:
+    """Tests for suffix-aware discovery."""
+
+    @staticmethod
+    def test_prunes_ignored_dirs_and_skips_declarations(tmp_path: Path) -> None:
+        """node_modules is never entered; ``.d.ts`` and dunder files are skipped."""
+        for relative in (
+            "b.tsx",
+            "a.ts",
+            "nested/c.mjs",
+            "types.d.ts",
+            "__init__.py",
+            "node_modules/pkg/index.ts",
+            "notes.md",
+        ):
+            path = tmp_path / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _ = path.write_text("x\n", encoding="utf-8")
+        found = iter_source_files(tmp_path, frozenset({".ts", ".tsx", ".mjs", ".py"}))
+        assert [p.relative_to(tmp_path).as_posix() for p in found] == [
+            "a.ts",
+            "b.tsx",
+            "nested/c.mjs",
+        ]
+
+    @staticmethod
+    def test_typescript_test_files_are_test_paths(tmp_path: Path) -> None:
+        """Colocated ``*.test.ts`` files and ``__tests__`` dirs count as tests."""
+        assert is_test_path(tmp_path / "src" / "api.test.ts", tmp_path)
+        assert is_test_path(tmp_path / "src" / "Panel.spec.tsx", tmp_path)
+        assert is_test_path(tmp_path / "src" / "__tests__" / "panel.tsx", tmp_path)
+        assert not is_test_path(tmp_path / "src" / "api.ts", tmp_path)
+        # A Python module merely containing ".test." keeps the directory-only rule.
+        assert not is_test_path(tmp_path / "src" / "conf.test.py", tmp_path)

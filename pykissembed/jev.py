@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pykissembed import lang_ts
 from pykissembed._http_retry import is_retryable_http_error as _is_retryable_http_error
 from pykissembed.config import get_config
-from pykissembed.paths import is_test_path, warn_non_utf8
-from pykissembed.paths import iter_py_files as _iter_py_files
+from pykissembed.paths import is_test_path, iter_source_files, warn_non_utf8
 from pykissembed.similarity.ast_helpers import compute_content_hash
 from pykissembed.similarity.embeddings import requests_api
 from pykissembed.wrapper_analysis import decorator_name
@@ -40,6 +40,7 @@ REQUEST_TIMEOUT = 60.0
 LOW_CONFIDENCE = 0.2
 RETRY_DELAYS = (1.0, 2.0, 4.0)
 MAX_STATE_CHARS = 12000
+_PY_ONLY = frozenset({".py"})
 
 type Grade = tuple[float, float | None]
 
@@ -81,7 +82,73 @@ def _is_overload_stub(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return False
 
 
-def _extract_symbol_states(base_dir: Path, *, root: Path) -> list[SymbolState]:
+def _python_states(py_file: Path, rel: str) -> list[SymbolState]:
+    """Return the auditable states of one Python file.
+
+    Parameters
+    ----------
+    py_file : Path
+        File to parse.
+    rel : str
+        Its project-relative file key.
+
+    Returns
+    -------
+    list[SymbolState]
+        One per function/class definition, ``@overload`` stubs excluded;
+        nothing for an unreadable or unparsable file.
+    """
+    try:
+        source = py_file.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError) as exc:
+        warn_non_utf8(py_file, exc)
+        return []
+    try:
+        tree = ast.parse(source, filename=str(py_file))
+    except SyntaxError:
+        return []
+    return [
+        state_for(node, source, rel)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        or (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not _is_overload_stub(node)
+        )
+    ]
+
+
+def _typescript_states(path: Path, rel: str) -> list[SymbolState]:
+    """Return the auditable states of one TypeScript/JavaScript file.
+
+    Parameters
+    ----------
+    path : Path
+        File to parse.
+    rel : str
+        Its project-relative file key.
+
+    Returns
+    -------
+    list[SymbolState]
+        One per named function, method, or class, with its JSDoc block
+        prepended to the source, as a Python docstring sits inside it.
+    """
+    return [
+        SymbolState(
+            file_key=rel,
+            symbol=unit.name,
+            kind=unit.kind,
+            lineno=unit.start_line,
+            source=_clip(f"{unit.jsdoc}\n{unit.text}" if unit.jsdoc else unit.text),
+            has_docstring=bool(unit.jsdoc),
+        )
+        for unit in lang_ts.file_units(path)
+    ]
+
+
+def _extract_symbol_states(
+    base_dir: Path, *, root: Path, suffixes: frozenset[str] = _PY_ONLY
+) -> list[SymbolState]:
     """Extract auditable function/class states under *base_dir*.
 
     Parameters
@@ -90,39 +157,46 @@ def _extract_symbol_states(base_dir: Path, *, root: Path) -> list[SymbolState]:
         Configured source directory to scan.
     root : Path
         Project root used to build repo-relative file keys.
+    suffixes : frozenset[str]
+        File suffixes to audit, e.g. :attr:`PyqtestConfig.source_suffixes`.
 
     Returns
     -------
     list[SymbolState]
-        One entry per function/class definition (``@overload`` stubs
-        excluded), in deterministic file order. Files under a test
-        directory (:data:`~pykissembed.paths.TEST_DIRS`) and unreadable or
-        unparsable files contribute nothing.
+        One entry per function/class definition, in deterministic file
+        order. Test files (:func:`~pykissembed.paths.is_test_path`) and
+        unreadable or unparsable files contribute nothing.
     """
     states: list[SymbolState] = []
-    for py_file in _iter_py_files(base_dir):
-        if is_test_path(py_file, base_dir):
+    for path in iter_source_files(base_dir, suffixes):
+        if is_test_path(path, base_dir):
             continue
         try:
-            source = py_file.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError) as exc:
-            warn_non_utf8(py_file, exc)
-            continue
-        try:
-            tree = ast.parse(source, filename=str(py_file))
-        except SyntaxError:
-            continue
-        try:
-            rel = str(py_file.relative_to(root))
+            rel = str(path.relative_to(root))
         except ValueError:
-            rel = str(py_file)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-                continue
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _is_overload_stub(node):
-                continue
-            states.append(state_for(node, source, rel))
+            rel = str(path)
+        states.extend(
+            _python_states(path, rel) if path.suffix == ".py" else _typescript_states(path, rel)
+        )
     return states
+
+
+def _clip(segment: str) -> str:
+    """Truncate a symbol's source at ``MAX_STATE_CHARS``.
+
+    Parameters
+    ----------
+    segment : str
+        Source text sent to Jev.
+
+    Returns
+    -------
+    str
+        *segment*, or its head with a truncation marker.
+    """
+    if len(segment) > MAX_STATE_CHARS:
+        return segment[:MAX_STATE_CHARS] + "\n... [truncated]"
+    return segment
 
 
 def state_for(
@@ -145,9 +219,7 @@ def state_for(
         The state whose payload keys the shared response cache, with the
         source segment truncated at ``MAX_STATE_CHARS``.
     """
-    segment = ast.get_source_segment(source, node) or ""
-    if len(segment) > MAX_STATE_CHARS:
-        segment = segment[:MAX_STATE_CHARS] + "\n... [truncated]"
+    segment = _clip(ast.get_source_segment(source, node) or "")
     return SymbolState(
         file_key=file_key,
         symbol=node.name,

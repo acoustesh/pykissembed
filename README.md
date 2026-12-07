@@ -159,6 +159,64 @@ The `[tool.pykissembed]` config reference:
 | `wrapper_max_call_sites` | `1` | Maximum static call sites allowed for an exact pass-through wrapper |
 | `wrapper_exclude` | `[]` | Glob patterns for intentional wrappers (`relative/path.py:QualifiedName`) |
 | `wrapper_exempt_decorators` | `[]` | Glob patterns for decorators that mark intentional wrappers |
+| `languages` | `["python"]` | Languages to measure: `"python"` and/or `"typescript"` (TypeScript and JavaScript, see below) |
+| `eslint_rules` | `{}` | ESLint rule settings merged last over the shipped TSDoc and lint presets |
+| `jev_require_jsdoc` | `false` | If true, the Jev docstring audit fails TypeScript/JavaScript symbols that have no JSDoc |
+
+### TypeScript and JavaScript
+
+Opt in with `languages`. Nothing changes for a Python-only project.
+
+```toml
+[tool.pykissembed]
+paths = ["src"]
+languages = ["python", "typescript"]   # .ts .tsx .mts .cts .js .jsx .mjs .cjs
+```
+
+The complexity (CC, cognitive, line counts, JSDoc coverage), comment-density,
+suppression, similarity and Jev checks then also read those files. The
+maintainability index stays Python-only. `.d.ts` files are skipped, and
+`__tests__` directories and `*.test.*` / `*.spec.*` files count as test code.
+TypeScript and Python functions are never compared with each other.
+
+Two gates run the **pinned ESLint toolchain that pykissembed ships**
+(`eslint-plugin-tsdoc`, `eslint-plugin-jsdoc`, typescript-eslint's strict
+type-checked rules, ESLint Stylistic, plus `tsc --noEmit`). The project's own
+ESLint config is ignored and inline `eslint-disable` comments are not honoured.
+They need Node 22.22.2+ (or 24.15+); the first run installs the toolchain into
+`~/.cache/pykissembed` with `npm ci --ignore-scripts`. The lint gate also needs a
+`tsconfig.json` and installed `node_modules` in the project.
+
+| Marker | Baseline | Checks |
+|---|---|---|
+| `docstring_format` | `tsdoc_format.json` | TSDoc syntax; JSDoc on every exported function and class |
+| `lint` | `ts_lint_typecheck.json` | typescript-eslint, Stylistic and `tsc` findings |
+
+A warning counts as much as an error, as with `eslint --max-warnings 0`. Each
+file may not exceed its recorded count. `--update-baselines` rewrites `per_file`
+and never touches `tolerance`, which you edit by hand to set one file's limit
+above or below its recorded count:
+
+```json
+{"schema_version": "1.0", "kind": "tsdoc_format",
+ "data": {"per_file": {"src/a.ts": 4}, "tolerance": {"src/legacy.ts": 40}}}
+```
+
+Every finding is written to `<kind>_report.json` beside the baseline. Change a
+rule for the whole project with `eslint_rules`, for example
+`eslint_rules = { "@stylistic/semi" = ["error", "never"] }`.
+
+The suppression gate also rejects `@ts-ignore`, `@ts-expect-error`,
+`@ts-nocheck`, `eslint-disable*`, `biome-ignore`, and the casts `as any`,
+`as unknown as T` and `<any>x`. It has no baseline.
+
+The Jev docstring audit grades TypeScript symbols on a TSDoc *content* rubric
+(summary, `@param` meaning, `@returns`, `@throws`, side effects, accuracy; any
+natural language). ESLint owns the tag format. Symbols with no JSDoc are not
+audited by default: the docstring-coverage gate (every function and class,
+per directory) and the TSDoc gate (exports, per file) ratchet those gaps. Set
+`jev_require_jsdoc = true` for Python's rule, where a missing docstring scores
+level 0 and fails, with no ratchet.
 
 ---
 

@@ -12,14 +12,15 @@ Implements the layered discovery model from the design notes:
 from __future__ import annotations
 
 import warnings
+from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 from pykissembed.config import get_config
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
+_PY_SUFFIXES = frozenset({".py"})
 _COMMON_DIRS = ("src", "scripts", "lib")
 
 # Directories that should never be scanned for Python source files.
@@ -48,36 +49,16 @@ _IGNORED_DIRS = frozenset({
 })
 
 
-def should_skip(path: Path, base: Path) -> bool:
-    """Return True if *path* is inside an ignored or hidden directory.
-
-    Parameters
-    ----------
-    path : Path
-        File path to check.
-    base : Path
-        Scan root containing *path*; only directories below it are checked,
-        so a project that itself lives under a hidden directory still scans.
-
-    Returns
-    -------
-    bool
-        ``True`` if any directory between *base* and *path* is in
-        ``_IGNORED_DIRS`` or is hidden (e.g. ``.kilo/`` or ``.claude/``
-        agent worktrees holding full copies of the source tree).
-    """
-    return any(
-        part in _IGNORED_DIRS or part.startswith(".") for part in path.relative_to(base).parts[:-1]
-    )
-
-
 # Directory names holding a consumer's test suite. The docstring and comment
 # audits and maintainability index skip them: test code documents gates, not an API.
-TEST_DIRS = ("tests", "test")
+# `__tests__` is the Jest/Vitest convention for colocated TypeScript tests.
+TEST_DIRS = ("tests", "test", "__tests__")
+# TypeScript tests also live beside their module as `x.test.ts` / `x.spec.tsx`.
+_TS_TEST_MARKERS = (".test.", ".spec.")
 
 
 def is_test_path(path: Path, base: Path) -> bool:
-    """Return True if *path* lies inside a test directory below *base*.
+    """Return True if *path* is a test file below *base*.
 
     Parameters
     ----------
@@ -90,41 +71,74 @@ def is_test_path(path: Path, base: Path) -> bool:
     -------
     bool
         ``True`` if any directory between *base* and *path* is named in
-        :data:`TEST_DIRS`.
+        :data:`TEST_DIRS`, or a non-Python file is named like
+        ``module.test.ts`` / ``module.spec.tsx``.
     """
+    if path.suffix != ".py" and any(marker in path.name for marker in _TS_TEST_MARKERS):
+        return True
     return any(part in TEST_DIRS for part in path.relative_to(base).parts[:-1])
 
 
-def iter_py_files(base_dir: Path) -> Iterator[Path]:
-    """Yield every ``.py`` file under *base_dir* (recursive), skipping ignored dirs.
+def iter_source_files(
+    base_dir: Path, suffixes: frozenset[str], *, recursive: bool = True
+) -> list[Path]:
+    """Return every source file under *base_dir* with one of *suffixes*.
 
-    Skips files whose names start with ``__`` and any file inside a hidden
-    directory or one listed in ``_IGNORED_DIRS`` (e.g. ``.venv/``,
-    ``__pycache__/``, ``node_modules/``).
+    Ignored and hidden directories (``_IGNORED_DIRS``, e.g. ``.venv/``,
+    ``node_modules/``) are pruned before they are entered, not filtered
+    afterwards. Files whose names start with ``__`` and TypeScript
+    declaration files (``.d.ts``, the analogue of ``.pyi``) are skipped.
+
+    Parameters
+    ----------
+    base_dir : Path
+        Root directory to scan recursively.
+    suffixes : frozenset[str]
+        File suffixes to keep, e.g. :attr:`PyqtestConfig.source_suffixes`.
+    recursive : bool
+        When ``False`` only files directly inside *base_dir* are returned.
+
+    Returns
+    -------
+    list[Path]
+        Matching files, sorted for determinism.
+    """
+    found: list[Path] = []
+    for directory, dirnames, filenames in base_dir.walk():
+        # Pruning in place stops walk() descending at all: rglob would list
+        # every file in node_modules before it could be filtered out.
+        dirnames[:] = [
+            d for d in dirnames if recursive and d not in _IGNORED_DIRS and not d.startswith(".")
+        ]
+        found.extend(
+            directory / name
+            for name in filenames
+            # Dunder files (__init__.py, __main__.py, ...) are typically
+            # re-export/entry-point boilerplate, not code meant to carry
+            # docstring/complexity/similarity scoring.
+            if not name.startswith("__")
+            and not name.endswith(".d.ts")
+            and PurePath(name).suffix in suffixes
+        )
+    # sorted(): directory listing order isn't stable across machines, and
+    # baselines keyed by file path must not reorder between runs.
+    return sorted(found)
+
+
+def iter_py_files(base_dir: Path) -> list[Path]:
+    """Return every ``.py`` file under *base_dir*; see :func:`iter_source_files`.
 
     Parameters
     ----------
     base_dir : Path
         Root directory to scan recursively.
 
-    Yields
-    ------
-    Path
-        Each Python file under *base_dir*, sorted for determinism.
+    Returns
+    -------
+    list[Path]
+        Python files, sorted.
     """
-    # sorted(): rglob() order depends on the OS/filesystem directory listing
-    # order, which isn't guaranteed stable across machines — baselines keyed
-    # by file path need deterministic iteration so re-running a check
-    # doesn't reorder (and spuriously diff) its own output.
-    for py_file in sorted(base_dir.rglob("*.py")):
-        # Dunder files (__init__.py, __main__.py, ...) are typically
-        # re-export/entry-point boilerplate, not code meant to carry
-        # docstring/complexity/similarity scoring.
-        if py_file.name.startswith("__"):
-            continue
-        if should_skip(py_file, base_dir):
-            continue
-        yield py_file
+    return iter_source_files(base_dir, _PY_SUFFIXES)
 
 
 def resolve_paths() -> list[Path]:

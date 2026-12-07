@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 import pytest
 from radon.raw import analyze
 
+from pykissembed import lang_ts
 from pykissembed.baselines_engine import locked_envelope, read_float, save_envelope
 from pykissembed.config import get_config
-from pykissembed.paths import iter_py_files as _iter_py_files
-from pykissembed.paths import warn_non_utf8
+from pykissembed.paths import is_test_path, iter_source_files, warn_non_utf8
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -125,7 +125,9 @@ def _string_statement_lines(source: str, metrics: object) -> int:
         ):
             covered.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
     return sum(
-        1 for lineno, line in enumerate(source.splitlines(), 1) if lineno in covered and line.strip()
+        1
+        for lineno, line in enumerate(source.splitlines(), 1)
+        if lineno in covered and line.strip()
     )
 
 
@@ -182,6 +184,11 @@ def _all_functions_short(file_path: Path, max_lines: int = SMALL_FUNCTION_THRESH
         the file can't be read as UTF-8, fails to parse, or defines no
         functions.
     """
+    if file_path.suffix != ".py":
+        functions = [unit for unit in lang_ts.file_units(file_path) if unit.kind == "function"]
+        # A unit's loc includes its signature and closing-brace lines, which a
+        # Python body count has no counterpart for.
+        return bool(functions) and all(unit.loc - 2 < max_lines for unit in functions)
     try:
         source = file_path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError) as exc:
@@ -220,6 +227,11 @@ def _file_stats(file_path: Path) -> CommentStats:
     except (UnicodeDecodeError, OSError) as exc:
         warn_non_utf8(file_path, exc)
         return CommentStats(sloc=0, comments=0, density_pct=0.0)
+    if file_path.suffix != ".py":
+        code, comments = lang_ts.comment_stats(source, file_path.suffix)
+        return CommentStats(
+            sloc=code, comments=comments, density_pct=0.0 if code == 0 else 100.0 * comments / code
+        )
     return _comment_density_from_source(source)
 
 
@@ -253,8 +265,10 @@ def _read_per_file_bounds(data: Mapping[str, object]) -> dict[str, dict[str, flo
     return bounds
 
 
-def _iter_density_files(base_dir: Path, consumer_tests: Path) -> Iterator[Path]:
-    """Yield density candidates outside the consumer's root tests directory.
+def _iter_density_files(
+    base_dir: Path, consumer_tests: Path, suffixes: frozenset[str]
+) -> Iterator[Path]:
+    """Yield density candidates outside the consumer's test code.
 
     Parameters
     ----------
@@ -262,15 +276,22 @@ def _iter_density_files(base_dir: Path, consumer_tests: Path) -> Iterator[Path]:
         Configured source root to scan.
     consumer_tests
         Resolved ``tests`` directory beneath the consumer project root.
+    suffixes
+        Source suffixes of the configured languages.
 
     Yields
     ------
     Path
-        Python files whose resolved paths are not inside ``consumer_tests``.
+        Source files whose resolved paths are not inside ``consumer_tests``.
+        TypeScript tests, which sit beside their modules (``__tests__/``,
+        ``*.test.ts``), are skipped too.
     """
-    for py_file in _iter_py_files(base_dir):
-        if not py_file.resolve().is_relative_to(consumer_tests):
-            yield py_file
+    for path in iter_source_files(base_dir, suffixes):
+        if path.resolve().is_relative_to(consumer_tests):
+            continue
+        if path.suffix != ".py" and is_test_path(path, base_dir):
+            continue
+        yield path
 
 
 class TestCommentDensity:
@@ -315,7 +336,9 @@ class TestCommentDensity:
             total_comments = 0
             consumer_tests = (config.root / "tests").resolve()
             for base_dir in pykissembed_paths:
-                for py_file in _iter_density_files(base_dir, consumer_tests):
+                for py_file in _iter_density_files(
+                    base_dir, consumer_tests, config.source_suffixes
+                ):
                     rel = py_file.relative_to(config.root)
                     key = str(rel)
                     stats = _file_stats(py_file)

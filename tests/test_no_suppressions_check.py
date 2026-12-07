@@ -179,3 +179,93 @@ def test_clean_consumer_passes_suppression_gate(
     monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
 
     no_suppressions.test_no_suppressions_or_casts()
+
+
+def _scan_typescript(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    files: dict[str, str],
+    *,
+    languages: tuple[str, ...] = ("typescript",),
+) -> str:
+    for relative, text in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _ = path.write_text(text, encoding="utf-8")
+    config = PyqtestConfig(paths=["."], languages=list(languages), root=tmp_path)
+    monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
+    try:
+        no_suppressions.test_no_suppressions_or_casts()
+    except pytest.fail.Exception as exc:
+        return str(exc)
+    return ""
+
+
+def test_typescript_directives_and_erasing_casts_are_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Directive comments and type-erasing casts each fail with their location."""
+    message = _scan_typescript(
+        tmp_path,
+        monkeypatch,
+        {
+            "src/app.tsx": (
+                "// @ts-ignore\n"
+                "const a = b as any;\n"
+                "const c = d as unknown as Widget;\n"
+                "const e = (f as unknown) as Widget;\n"
+                "/* eslint-disable-next-line no-console */\n"
+                "const g = <div>{/* biome-ignore lint: x */}</div>;\n"
+                "// @ts-expect-error -- fine?\n"
+            ),
+            "src/legacy.ts": "// @ts-nocheck\nconst ñ = <any>value;\n",
+        },
+    )
+    for expected in (
+        "src/app.tsx:1:1: ts-ignore",
+        "src/app.tsx:2:11: as-any",
+        "src/app.tsx:3:11: as-unknown-as",
+        "src/app.tsx:4:11: as-unknown-as",
+        "src/app.tsx:5:1: eslint-disable",
+        "src/app.tsx:6:17: biome-ignore",
+        "src/app.tsx:7:1: ts-expect-error",
+        "src/legacy.ts:1:1: ts-nocheck",
+        "src/legacy.ts:2:11: angle-any",
+    ):
+        assert expected in message
+    # `as unknown as` is one cast, reported once.
+    assert message.count("src/app.tsx:3:") == 1
+
+
+def test_typescript_lookalikes_and_tests_are_not_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Strings, annotations, a lone ``as unknown``, ``as const``, and tests pass."""
+    message = _scan_typescript(
+        tmp_path,
+        monkeypatch,
+        {
+            "src/ok.ts": (
+                'const s = "// @ts-ignore";\n'
+                "const t = `/* eslint-disable */`;\n"
+                "let loose: any = 1;\n"
+                "const u = value as unknown;\n"
+                "const v = [1, 2] as const;\n"
+            ),
+            "src/ok.test.ts": "// @ts-ignore\nconst a = b as any;\n",
+            "src/__tests__/helper.ts": "const a = b as any;\n",
+            "src/types.d.ts": "// @ts-ignore\ndeclare const x: any;\n",
+            "node_modules/pkg/index.ts": "const a = b as any;\n",
+        },
+    )
+    assert not message
+
+
+def test_python_only_projects_ignore_typescript(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without ``typescript`` in ``languages`` TypeScript files are not scanned."""
+    message = _scan_typescript(
+        tmp_path, monkeypatch, {"src/app.ts": "// @ts-ignore\n"}, languages=("python",)
+    )
+    assert not message

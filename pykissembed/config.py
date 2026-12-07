@@ -15,6 +15,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+# Source suffixes each opt-in language adds to every gate's file discovery.
+LANGUAGE_SUFFIXES: dict[str, frozenset[str]] = {
+    "python": frozenset({".py"}),
+    "typescript": frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}),
+}
+
 
 @dataclass(frozen=True, slots=True)
 class PyqtestConfig:
@@ -48,6 +54,18 @@ class PyqtestConfig:
         ``relative/path.py:QualifiedName``.
     wrapper_exempt_decorators
         Glob patterns for decorator names that mark intentional wrappers.
+    languages
+        Languages the gates measure: ``"python"`` (default) and/or
+        ``"typescript"`` (TypeScript and JavaScript files).
+    eslint_rules
+        ESLint rule settings merged last over the shipped TSDoc and lint
+        presets, e.g. ``{"@stylistic/semi" = ["error", "never"]}``.
+    jev_require_jsdoc
+        Whether the Jev docstring audit fails TypeScript/JavaScript symbols
+        that have no JSDoc, as it does for Python symbols without a
+        docstring. Defaults to ``False``: the audit grades only the JSDoc
+        that exists, and the docstring-coverage and TSDoc gates ratchet
+        the gaps.
     root
         Project root (parent directory of ``pyproject.toml``).
     """
@@ -61,7 +79,21 @@ class PyqtestConfig:
     wrapper_max_call_sites: int = 1
     wrapper_exclude: list[str] = field(default_factory=list)
     wrapper_exempt_decorators: list[str] = field(default_factory=list)
+    languages: list[str] = field(default_factory=lambda: ["python"])
+    eslint_rules: dict[str, object] = field(default_factory=dict)
+    jev_require_jsdoc: bool = False
     root: Path = field(default_factory=Path.cwd)
+
+    @property
+    def source_suffixes(self) -> frozenset[str]:
+        """File suffixes of every configured language.
+
+        Returns
+        -------
+        frozenset[str]
+            Union of :data:`LANGUAGE_SUFFIXES` over ``self.languages``.
+        """
+        return frozenset[str]().union(*(LANGUAGE_SUFFIXES[language] for language in self.languages))
 
     @property
     def baseline_path(self) -> Path:
@@ -230,6 +262,62 @@ def _require_bool(value: object, *, key: str) -> bool:
     return value
 
 
+def _require_languages(value: object) -> list[str]:
+    """Validate the ``languages`` setting against the supported languages.
+
+    Parameters
+    ----------
+    value : object
+        Raw TOML value.
+
+    Returns
+    -------
+    list[str]
+        The configured languages.
+
+    Raises
+    ------
+    ValueError
+        If a language is unknown or none is given. A typo must not silently
+        switch a language's gates off.
+    """
+    languages = _require_str_list(value, key="languages")
+    unknown = sorted(set(languages) - LANGUAGE_SUFFIXES.keys())
+    if unknown or not languages:
+        msg = (
+            f"[tool.pykissembed] 'languages' must be a non-empty subset of "
+            f"{sorted(LANGUAGE_SUFFIXES)}; unknown: {unknown}"
+        )
+        raise ValueError(msg)
+    return languages
+
+
+def _require_table(value: object, *, key: str) -> dict[str, object]:
+    """Validate a TOML table with string keys.
+
+    Parameters
+    ----------
+    value : object
+        Raw TOML value.
+    key : str
+        Config key name used in error messages.
+
+    Returns
+    -------
+    dict[str, object]
+        A copy of *value*.
+
+    Raises
+    ------
+    TypeError
+        If *value* is not a table.
+    """
+    if not isinstance(value, dict):
+        msg = f"[tool.pykissembed] {key!r} must be a table"
+        raise TypeError(msg)
+    return {str(name): setting for name, setting in value.items()}
+
+
 def load_config(start: Path | None = None) -> PyqtestConfig:
     """Resolve pykissembed configuration.
 
@@ -308,6 +396,12 @@ def load_config(start: Path | None = None) -> PyqtestConfig:
         key="wrapper_exempt_decorators",
     )
 
+    languages = _require_languages(section.get("languages", ["python"]))
+    eslint_rules = _require_table(section.get("eslint_rules", {}), key="eslint_rules")
+    jev_require_jsdoc = _require_bool(
+        section.get("jev_require_jsdoc", False), key="jev_require_jsdoc"
+    )
+
     return PyqtestConfig(
         paths=paths or ["src"],
         mode=mode,
@@ -318,6 +412,9 @@ def load_config(start: Path | None = None) -> PyqtestConfig:
         wrapper_max_call_sites=wrapper_max_call_sites,
         wrapper_exclude=wrapper_exclude,
         wrapper_exempt_decorators=wrapper_exempt_decorators,
+        languages=languages,
+        eslint_rules=eslint_rules,
+        jev_require_jsdoc=jev_require_jsdoc,
         root=root,
     )
 

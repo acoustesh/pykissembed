@@ -44,6 +44,7 @@ _CHECK_MODULES = [
     "docstring_format",
     "jev_comment_audit",
     "jev_docstring_audit",
+    "typescript",
     "lint_typecheck",
     "no_suppressions",
 ]

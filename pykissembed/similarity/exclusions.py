@@ -9,7 +9,8 @@ encloses it.
 
 from __future__ import annotations
 
-from pathlib import Path
+import re
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
 
 from pykissembed.config import get_config
@@ -18,6 +19,10 @@ if TYPE_CHECKING:
     from pykissembed.similarity.types import FunctionInfo
 
 _EXCLUSION_PAIR_SIZE = 2
+# Python `class X` and TypeScript `class X` / `abstract class X`.
+# ponytail: a decorated TypeScript class starts with `@` and is missed;
+# match past decorators if that shows up as a false positive.
+_CLASS_START = re.compile(r"(?:abstract\s+)?class\s")
 
 
 def is_excluded_pair(
@@ -70,11 +75,37 @@ def is_excluded_pair(
         ):
             return True
 
+    # Python and TypeScript cannot share an implementation, so a
+    # cross-language near-duplicate is nothing a refactor can act on.
+    if (PurePath(func_a.file).suffix == ".py") != (PurePath(func_b.file).suffix == ".py"):
+        return True
+
+    return _is_class_member_pair(func_a, func_b, class_function_proximity)
+
+
+def _is_class_member_pair(
+    func_a: FunctionInfo, func_b: FunctionInfo, class_function_proximity: int
+) -> bool:
+    """Return whether a class and a function sit together in one file.
+
+    Parameters
+    ----------
+    func_a, func_b : FunctionInfo
+        The pair under comparison.
+    class_function_proximity : int
+        Maximum non-blank, non-comment source lines allowed between the two.
+
+    Returns
+    -------
+    bool
+        True when one is a class that contains, or sits within the allowed
+        distance of, the other.
+    """
     # A class naturally contains its methods' source. Comparing the class
     # block with one of those methods produces a structural false positive;
     # nearby class/function pairs have the same property in small test files.
-    is_class_a = func_a.text.lstrip().startswith(("class ", "class\t"))
-    is_class_b = func_b.text.lstrip().startswith(("class ", "class\t"))
+    is_class_a = bool(_CLASS_START.match(func_a.text.lstrip()))
+    is_class_b = bool(_CLASS_START.match(func_b.text.lstrip()))
     if func_a.file != func_b.file or is_class_a == is_class_b:
         return False
 
@@ -87,11 +118,12 @@ def is_excluded_pair(
         source_file = get_config().root / source_file
     try:
         source_lines = source_file.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return False
 
+    comment_starts = ("#",) if source_file.suffix == ".py" else ("//", "/*", "*")
     code_lines_between = sum(
-        bool(stripped := line.strip()) and not stripped.startswith("#")
+        bool(stripped := line.strip()) and not stripped.startswith(comment_starts)
         for line in source_lines[first.end_line : second.start_line - 1]
     )
     return code_lines_between <= class_function_proximity

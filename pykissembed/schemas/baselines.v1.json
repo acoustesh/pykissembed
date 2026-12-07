@@ -25,7 +25,9 @@
         "similarity",
         "comment_density_config",
         "jev_comment_audit",
-        "jev_docstring_audit"
+        "jev_docstring_audit",
+        "tsdoc_format",
+        "ts_lint_typecheck"
       ]
     },
     "data": {

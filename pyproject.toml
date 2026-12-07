@@ -44,9 +44,11 @@ dependencies = [
     "pyright[nodejs]>=1.1.411",
     "radon>=6.0",
     "complexipy>=0.5",
-    "numpy>=2.4.6",   
+    "numpy>=2.4.6",
     "scikit-learn>=1.5",
     "tiktoken>=0.7",
+    "tree-sitter>=0.27",
+    "tree-sitter-typescript>=0.23.2",
 ]
 
 [project.optional-dependencies]
@@ -207,6 +209,7 @@ runtime-evaluated-decorators = ["typer.Typer.callback", "typer.Typer.command"]
 "pykissembed/cli.py" = ["subprocess-without-shell-equals-true"]
 "pykissembed/checks/docstring_format.py" = ["subprocess-without-shell-equals-true"]
 "pykissembed/checks/lint_typecheck.py" = ["subprocess-without-shell-equals-true"]
+"pykissembed/node_tools.py" = ["subprocess-without-shell-equals-true"]
 "pykissembed/tools/docfix/writer.py" = ["subprocess-without-shell-equals-true"]
 "pykissembed/tools/docfix/source.py" = ["subprocess-without-shell-equals-true"]
 "tests/fixtures/sample_repo/tests/docstring_format.py" = ["subprocess-without-shell-equals-true"]

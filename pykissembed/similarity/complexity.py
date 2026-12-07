@@ -10,8 +10,9 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING
 
+from pykissembed import lang_ts
 from pykissembed.config import get_config
-from pykissembed.paths import resolve_paths, should_skip
+from pykissembed.paths import iter_source_files, resolve_paths
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -154,6 +155,8 @@ def _get_complexities(
     TypeError
         If complexipy exposes an invalid API or result shape.
     """
+    if file_path.suffix != ".py":
+        return lang_ts.function_complexities(file_path, metric)
     if metric == "cc":
         try:
             return _cc_complexities_from_source(file_path.read_text(encoding="utf-8"))
@@ -218,13 +221,11 @@ def _scan_complexity_directory(
     cc_map: dict[str, int] = {}
     cog_map: dict[str, int] = {}
 
-    # recursive=True (used by load_all_complexity_maps) walks subdirectories
-    # via rglob; the non-recursive glob() default matches the shallow scan
-    # that load_complexity_maps()'s single-directory fallback expects.
-    glob_fn = directory.rglob if recursive else directory.glob
-    for py_file in glob_fn("*.py"):
-        if py_file.name.startswith("__") or should_skip(py_file, directory):
-            continue
+    # recursive=True (used by load_all_complexity_maps) walks subdirectories;
+    # the shallow default matches the scan that load_complexity_maps()'s
+    # single-directory fallback expects.
+    suffixes = get_config().source_suffixes
+    for py_file in iter_source_files(directory, suffixes, recursive=recursive):
         rel = py_file.relative_to(directory)
         key_prefix = f"{prefix}{rel}"
         for func_name, _, cc in _get_complexities(py_file, "cc"):

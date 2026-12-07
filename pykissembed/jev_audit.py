@@ -57,6 +57,24 @@ class GradeSymbol(Protocol):
         ...
 
 
+def _include_all(_state: SymbolState, _config: PyqtestConfig) -> bool:
+    """Audit every symbol of a graded kind.
+
+    Parameters
+    ----------
+    _state : SymbolState
+        Candidate symbol; unused.
+    _config : PyqtestConfig
+        Project configuration; unused.
+
+    Returns
+    -------
+    bool
+        Always ``True``.
+    """
+    return True
+
+
 @dataclass(frozen=True, slots=True)
 class AuditSpec:
     """The rules that make one Jev audit different from another.
@@ -86,6 +104,8 @@ class AuditSpec:
         Text placed before the miss description in the failure header only.
     failure_footer : str
         Text appended to the failure header.
+    include : Callable[[SymbolState, PyqtestConfig], bool]
+        Whether a symbol of a graded kind is audited; the default audits all.
     """
 
     label: str
@@ -99,6 +119,7 @@ class AuditSpec:
     bar_text: Callable[[object], tuple[str, str]]
     failure_verb: str = ""
     failure_footer: str = ""
+    include: Callable[[SymbolState, PyqtestConfig], bool] = _include_all
 
 
 def _grade_states(
@@ -184,8 +205,10 @@ def run_audit(
         states = [
             state
             for base_dir in paths
-            for state in extract_symbol_states(base_dir, root=config.root)
-            if state.kind in spec.symbol_kinds
+            for state in extract_symbol_states(
+                base_dir, root=config.root, suffixes=config.source_suffixes
+            )
+            if state.kind in spec.symbol_kinds and spec.include(state, config)
         ]
         if not states:
             pytest.skip(spec.empty_message)
