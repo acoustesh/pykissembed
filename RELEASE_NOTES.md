@@ -1,3 +1,33 @@
+# v0.3.12 release notes
+
+Changes since `v0.3.11`:
+
+- Add opt-in TypeScript and JavaScript support. Set
+  `languages = ["python", "typescript"]` in `[tool.pykissembed]` to measure
+  `.ts .tsx .mts .cts .js .jsx .mjs .cjs` files. Python-only projects behave
+  as before.
+  - The complexity (CC, cognitive, line counts, JSDoc coverage),
+    comment-density, similarity and Jev checks read TypeScript through
+    tree-sitter. The maintainability index stays Python-only.
+  - New `docstring_format` and `lint` gates run a pinned ESLint toolchain that
+    pykissembed ships (`eslint-plugin-tsdoc`, `eslint-plugin-jsdoc`,
+    typescript-eslint, ESLint Stylistic) plus `tsc --noEmit`. The toolchain
+    installs into `~/.cache/pykissembed` on first use and needs Node 22.22.2+
+    or 24.15+. Findings ratchet per file, warnings count as errors, and a
+    hand-edited `tolerance` map sets a single file's limit.
+  - The suppression gate rejects `@ts-ignore`, `@ts-expect-error`,
+    `@ts-nocheck`, `eslint-disable`, `biome-ignore`, `as any`,
+    `as unknown as T` and `<any>x`.
+  - The Jev docstring audit grades TypeScript symbols on a TSDoc content
+    rubric. Symbols with no JSDoc are skipped unless
+    `jev_require_jsdoc = true`.
+- Add the `languages`, `eslint_rules` and `jev_require_jsdoc` settings.
+- Add `tree-sitter` and `tree-sitter-typescript` as dependencies.
+
+- [pykissembed 0.3.12](https://test.pypi.org/project/pykissembed/0.3.12/)
+- [pykissembed-cloud 0.3.12](https://test.pypi.org/project/pykissembed-cloud/0.3.12/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.11...v0.3.12)
+
 # v0.3.11 release notes
 
 Changes since `v0.3.10`:
