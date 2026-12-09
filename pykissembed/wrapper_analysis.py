@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
+from itertools import starmap
 from typing import TYPE_CHECKING
 
 from pykissembed.paths import iter_py_files, warn_non_utf8
@@ -301,7 +302,8 @@ def _matches_positional_arguments(
     fixed_values = values[: len(parameter_names)]
     # Pairing with ``strict=True`` rejects an arity mismatch as well as a
     # reordered or renamed positional argument.
-    if not all(map(_is_parameter_name, fixed_values, parameter_names, strict=True)):
+    pairs = zip(fixed_values, parameter_names, strict=True)
+    if not all(starmap(_is_parameter_name, pairs)):
         return False
     if vararg is None:
         return True

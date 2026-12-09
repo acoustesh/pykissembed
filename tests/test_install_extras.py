@@ -117,7 +117,7 @@ def _make_consumer_project(tmp_path: Path, find_links: Path, extra: str | None) 
         [project]
         name = "consumer-{extra or 'core'}"
         version = "0.0.0"
-        requires-python = ">=3.14"
+        requires-python = ">=3.12,<3.15"
         dependencies = ["{requirement}"]
 
         [tool.uv]

@@ -708,7 +708,7 @@ def _is_installed_check_path(path: str, checks_dir: Path) -> bool:
         return False
     try:
         resolved = Path(path).resolve()
-    except OSError, ValueError:
+    except (OSError, ValueError):
         return False
     return (
         resolved.is_file()

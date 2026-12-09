@@ -285,11 +285,10 @@ class TestWrapperDiscoveryRobustness:
             path: Path,
             encoding: str | None = None,
             errors: str | None = None,
-            newline: str | None = None,
         ) -> str:
             if path == unreadable:
                 raise UnicodeDecodeError(invalid_encoding, invalid_bytes, 0, 1, reason)
-            return original_read_text(path, encoding=encoding, errors=errors, newline=newline)
+            return original_read_text(path, encoding=encoding, errors=errors)
 
         monkeypatch.setattr(Path, "read_text", _read_text)
         with pytest.warns(UserWarning, match="unreadable.py"):

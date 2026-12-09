@@ -154,7 +154,7 @@ def run_ruff(paths: list[Path]) -> list[Mapping[str, object]]:
         result = subprocess.run(
             cmd, capture_output=True, text=True, check=False, timeout=120
         )
-    except OSError, subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         # A missing or hung ruff yields "no diagnostics", which reads as a pass.
         # Deliberate — the gate must not block on a broken toolchain — but it
         # means a green run is only meaningful when ruff actually executed.
@@ -224,7 +224,7 @@ def run_pyright(paths: list[Path]) -> list[Mapping[str, object]]:
         result = subprocess.run(
             cmd, capture_output=True, text=True, check=False, timeout=120
         )
-    except OSError, subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         # Same silent-pass tradeoff as run_ruff above.
         return []
     if not result.stdout.strip():

@@ -251,7 +251,7 @@ def _load_api_key() -> str | None:
         if env_file.exists():
             try:
                 lines = env_file.read_text(encoding="utf-8").splitlines()
-            except UnicodeDecodeError, OSError:
+            except (UnicodeDecodeError, OSError):
                 return None
             prefix = f"{API_KEY_ENV}="
             for raw_line in lines:
@@ -635,7 +635,7 @@ def ask_jev[T](
         return None
     try:
         post, timeout_error, _ = requests_api()
-    except ImportError, TypeError:
+    except (ImportError, TypeError):
         return None
     body: dict[str, object] = {"model": JEV_MODEL, "state": payload, "questions": questions}
     auth_headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}

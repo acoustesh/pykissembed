@@ -252,7 +252,7 @@ class OpenRouterDrafter:
         # requests is an optional dependency; without it drafting is a no-op.
         try:
             post, timeout_error, _ = requests_api()
-        except ImportError, TypeError:
+        except (ImportError, TypeError):
             return None
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         for attempt in range(len(RETRY_DELAYS) + 1):

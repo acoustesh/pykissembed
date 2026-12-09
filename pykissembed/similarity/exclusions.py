@@ -118,7 +118,7 @@ def _is_class_member_pair(
         source_file = get_config().root / source_file
     try:
         source_lines = source_file.read_text(encoding="utf-8").splitlines()
-    except OSError, UnicodeDecodeError:
+    except (OSError, UnicodeDecodeError):
         return False
 
     comment_starts = ("#",) if source_file.suffix == ".py" else ("//", "/*", "*")

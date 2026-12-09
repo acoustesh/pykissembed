@@ -563,7 +563,7 @@ def _ruff_pass(text: str, path: Path, options: Options, ruff: Ruff) -> str:
     try:
         same_code = code_skeleton(fixed) == code_skeleton(text)
         same_docs = diff_edits(text, fixed) is not None
-    except SyntaxError, tokenize.TokenError, ValueError:
+    except (SyntaxError, tokenize.TokenError, ValueError):
         return text
     return fixed if same_code and same_docs else text
 

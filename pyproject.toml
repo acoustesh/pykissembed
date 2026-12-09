@@ -17,7 +17,7 @@ description = "Generic Python code-quality test library: lint, type, complexity,
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.14"
+requires-python = ">=3.12,<3.15"
 keywords = ["pytest", "lint", "ruff", "pyright", "complexity", "docstring", "similarity"]
 authors = [{ name = "Alvaro" }]
 classifiers = [
@@ -27,6 +27,8 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
@@ -154,7 +156,7 @@ exclude_lines = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -243,7 +245,7 @@ reportUntypedFunctionDecorator = "warning"
 reportUnusedCallResult = "warning"
 reportUnusedImport = "warning"
 reportUnusedVariable = "warning"
-pythonVersion = "3.14"
+pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
 

@@ -363,9 +363,8 @@ def _load_gpu_backend() -> _CupyModule | None:
         # A 1x1 SVD touches the device and loads cuSOLVER, so a missing
         # driver or library fails here rather than in the middle of a fit.
         _ = cp.linalg.svd(cp.asarray([[1.0]], dtype=cp.float32), full_matrices=False)
-    # PEP 758 (Python 3.14) spelling of `except (ImportError, RuntimeError):`.
     # CuPy reports a missing device, driver or CUDA library as RuntimeError.
-    except ImportError, RuntimeError:
+    except (ImportError, RuntimeError):
         return None
     return cp
 

@@ -22,12 +22,18 @@ env:
 
 jobs:
   pykissembed:
+    name: pykissembed (py${{ matrix.python-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
     uses: ./.github/workflows/pykissembed.yml
     with:
-      python-version: "3.14"
+      python-version: ${{ matrix.python-version }}
       mode: strict
       install-cloud: true
-      run-smoke: true
+      # Live provider calls run once, on the newest interpreter.
+      run-smoke: ${{ matrix.python-version == '3.14' }}
 
   build:
     name: Build ${{ matrix.name }} sdist + wheel
@@ -67,11 +73,12 @@ jobs:
           path: ${{ matrix.source }}/dist/
 
   compatibility-package-tests:
-    name: Test ${{ matrix.name }} package
+    name: Test ${{ matrix.name }} package (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        python-version: ["3.12", "3.13", "3.14"]
         include:
           - name: cloud
             source: pykissembed_cloud
@@ -81,7 +88,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
       - name: Install package and test dependencies
         working-directory: ${{ matrix.source }}
         run: |
@@ -95,15 +102,19 @@ jobs:
         run: python -m pytest -p no:pykissembed -m "not live" --tb=short
 
   dependency-policy:
-    name: Dependency and isolated-wheel policy
+    name: Dependency and isolated-wheel policy (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
       - name: Install policy test dependencies
         run: |
           python -m pip install --upgrade pip uv

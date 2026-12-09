@@ -7,6 +7,7 @@ check workflow.
 
 from __future__ import annotations
 
+import ast
 import importlib
 from pathlib import Path
 from textwrap import dedent
@@ -28,6 +29,7 @@ from pykissembed.similarity.ast_helpers import (
     compute_content_hash,
     extract_function_infos_from_directories,
     extract_function_infos_from_file,
+    normalize_ast_tokens,
 )
 from pykissembed.similarity.checks import OPENAI_TEXT_PROVIDER
 from pykissembed.similarity.embeddings import (
@@ -97,6 +99,28 @@ class TestComputeContentHash:
         h = compute_content_hash("test")
         assert len(h) == 64
         assert all(c in "0123456789abcdef" for c in h)
+
+
+class TestNormalizeAstTokens:
+    """Tests for normalize_ast_tokens."""
+
+    @staticmethod
+    def test_dump_is_identical_across_python_versions() -> None:
+        """The cache-key string matches the Python 3.13+ ``ast.dump`` format everywhere."""
+        func = ast.parse("def f(x): return x").body[0]
+        assert isinstance(func, ast.FunctionDef)
+        assert normalize_ast_tokens(func) == (
+            "FunctionDef(name='f', args=arguments(args=[arg(arg='x')]), "
+            "body=[Return(value=Name(id='x', ctx=Load()))])"
+        )
+
+    @staticmethod
+    def test_does_not_mutate_the_node() -> None:
+        """Callers keep the original node, including its empty-list fields."""
+        func = ast.parse("def f(x): return x").body[0]
+        assert isinstance(func, ast.FunctionDef)
+        _ = normalize_ast_tokens(func)
+        assert func.decorator_list == []
 
 
 class TestSharedTypeGuards:
