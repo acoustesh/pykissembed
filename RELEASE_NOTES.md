@@ -1,3 +1,25 @@
+# v0.3.13 release notes
+
+Changes since `v0.3.12`:
+
+- Support Python 3.12, 3.13 and 3.14. `requires-python` is now
+  `>=3.12,<3.15` for both `pykissembed` and `pykissembed-cloud`; it was
+  `>=3.14`. Every check, the CLI, the cloud providers and the `gpu` extra run
+  on all three versions.
+- Fix function hashes on Python 3.12. `ast.dump` prints empty-list fields
+  before 3.13, so every AST hash differed from 3.13 and 3.14 and would have
+  missed the committed `function_hashes.json` and embedding caches. The hash
+  input is now normalised so the same source hashes identically on 3.12, 3.13
+  and 3.14.
+- Replace the 3.14-only `except A, B:` spelling with `except (A, B):` and drop
+  3.14-only stdlib arguments, so the package imports on 3.12.
+- Run the CI test, package and install jobs on 3.12, 3.13 and 3.14. Live
+  provider smoke tests still run once, on 3.14.
+
+- [pykissembed 0.3.13](https://test.pypi.org/project/pykissembed/0.3.13/)
+- [pykissembed-cloud 0.3.13](https://test.pypi.org/project/pykissembed-cloud/0.3.13/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.12...v0.3.13)
+
 # v0.3.12 release notes
 
 Changes since `v0.3.11`:
