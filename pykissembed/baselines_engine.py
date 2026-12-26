@@ -143,26 +143,24 @@ def load_envelope(path: Path, kind: str) -> BaselineEnvelope:
         raw: object = json.load(f)
 
     if is_v1_envelope(raw):
-        validator = _load_validator()
-        validator.validate(raw)  # raises on error
+        _load_validator().validate(raw)
         return BaselineEnvelope(
             kind=str(raw["kind"]),
             data=dict(raw["data"]),
             path=path,
         )
 
-    # Looks like an envelope (has schema_version / kind / data keys) but
-    # failed the discriminator — refuse rather than silently migrating.
+    # A malformed envelope must fail validation here; migrating it as v0
+    # would nest it inside a new envelope and hide the corruption.
     if isinstance(raw, dict) and "schema_version" in raw and "kind" in raw and "data" in raw:
-        _load_validator().validate(raw)  # raises ValidationError
+        _load_validator().validate(raw)
 
-    # Migrate v0 → v1
     if not isinstance(raw, dict):
         raw_dict: dict[str, Any] = {}
     else:
         raw_dict = dict(raw)
     envelope = BaselineEnvelope(kind=kind, data=raw_dict, path=path)
-    # Write migrated envelope back so the next load is fast
+    # Persist the migration so later loads take the v1 path.
     save_envelope(path, envelope)
     return envelope
 
