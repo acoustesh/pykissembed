@@ -38,6 +38,15 @@ name: pykissembed
         required: false
         type: boolean
         default: false
+    # The caller must pass these explicitly; a called workflow cannot see the
+    # caller's secrets otherwise. Each smoke test skips when its key is absent.
+    secrets:
+      OPENROUTER_API_KEY:
+        description: "Key for the openai, gemini and qwen smoke tests"
+        required: false
+      JINA_API_KEY:
+        description: "Key for the jina smoke test"
+        required: false
 
 permissions:
   contents: read
@@ -102,6 +111,6 @@ jobs:
         continue-on-error: true
         working-directory: pykissembed_cloud
         env:
-          # Use the repo's own .env if present; otherwise rely on the secret.
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
         run: pytest -m "live and smoke" --tb=short
