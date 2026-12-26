@@ -38,11 +38,17 @@ name: pykissembed
         required: false
         type: boolean
         default: false
+      run-jev:
+        description: "Run the Jev docstring and comment audits with live OpenRouter calls."
+        required: false
+        type: boolean
+        default: false
     # The caller must pass these explicitly; a called workflow cannot see the
-    # caller's secrets otherwise. Each smoke test skips when its key is absent.
+    # caller's secrets otherwise. Without a key, each smoke test skips and the
+    # Jev audits use cached grades only.
     secrets:
       OPENROUTER_API_KEY:
-        description: "Key for the openai, gemini and qwen smoke tests"
+        description: "Key for the Jev audits and the openai, gemini and qwen smoke tests"
         required: false
       JINA_API_KEY:
         description: "Key for the jina smoke test"
@@ -104,13 +110,40 @@ jobs:
             exit 0
           }
 
-      # Live cloud smoke tests use fixed synthetic strings and are best-effort:
-      # missing keys or transient provider failures do not block the main gate.
+      # Live cloud smoke tests use fixed synthetic strings. A missing key skips
+      # its tests; a failed provider call fails the build.
       - name: Run live smoke tests (cloud)
         if: inputs.run-smoke && inputs.install-cloud
-        continue-on-error: true
         working-directory: pykissembed_cloud
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
         run: pytest -m "live and smoke" --tb=short
+
+      # Grades are keyed by source and rubric, so any older cache is safe to
+      # reuse. Without one, grading the whole package takes about 20 minutes.
+      - name: Restore Jev grades
+        if: inputs.run-jev
+        uses: actions/cache/restore@v6
+        with:
+          path: tests/baselines/jev_cache.sqlite3*
+          key: jev-grades-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: jev-grades-
+
+      # A separate step, so the key never reaches the similarity check, which
+      # would use it to buy embeddings on every run.
+      - name: Run Jev audits (live)
+        id: jev
+        if: inputs.run-jev
+        timeout-minutes: 45
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: pytest -m "jev and not similarity" --tb=short
+
+      # Save after a failure or timeout too: finished grades are still valid.
+      - name: Save Jev grades
+        if: always() && inputs.run-jev && steps.jev.outcome != 'skipped'
+        uses: actions/cache/save@v6
+        with:
+          path: tests/baselines/jev_cache.sqlite3*
+          key: jev-grades-${{ github.run_id }}-${{ github.run_attempt }}

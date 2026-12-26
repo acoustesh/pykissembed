@@ -34,6 +34,7 @@ jobs:
       install-cloud: true
       # Live provider calls run once, on the newest interpreter.
       run-smoke: ${{ matrix.python-version == '3.14' }}
+      run-jev: ${{ matrix.python-version == '3.14' }}
     secrets:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
