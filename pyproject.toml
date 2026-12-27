@@ -64,9 +64,10 @@ all = [
     "pykissembed-cloud",
 ]
 # GPU PCA. [ctk] installs the CUDA libraries from PyPI, so only the NVIDIA
-# driver is needed on the machine.
+# driver is needed on the machine. CuPy has no macOS build, so the extra is empty
+# there and `uv sync --all-extras` still works.
 gpu = [
-    "cupy-cuda13x[ctk]>=14",
+    "cupy-cuda13x[ctk]>=14; sys_platform != 'darwin'",
 ]
 
 [project.scripts]

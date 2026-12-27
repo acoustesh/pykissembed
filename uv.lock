@@ -1326,7 +1326,7 @@ cloud = [
     { name = "pykissembed-cloud" },
 ]
 gpu = [
-    { name = "cupy-cuda13x", extra = ["ctk"] },
+    { name = "cupy-cuda13x", extra = ["ctk"], marker = "sys_platform != 'darwin'" },
 ]
 
 [package.dev-dependencies]
@@ -1341,7 +1341,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "complexipy", specifier = ">=0.5" },
-    { name = "cupy-cuda13x", extras = ["ctk"], marker = "extra == 'gpu'", specifier = ">=14" },
+    { name = "cupy-cuda13x", extras = ["ctk"], marker = "sys_platform != 'darwin' and extra == 'gpu'", specifier = ">=14" },
     { name = "filelock", specifier = ">=3.12" },
     { name = "jsonschema", specifier = ">=4.21" },
     { name = "numpy", specifier = ">=2.4.6" },
