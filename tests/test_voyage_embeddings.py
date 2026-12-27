@@ -222,7 +222,12 @@ def test_voyage_retries_timeouts(
 
 @pytest.mark.parametrize(
     "failure",
-    [_Response({}, 401), _Response(ValueError("invalid JSON"))],
+    [
+        _Response({}, 400),
+        _Response({}, 401),
+        _Response({}, 408),
+        _Response(ValueError("invalid JSON")),
+    ],
 )
 def test_voyage_does_not_retry_terminal_or_malformed_responses(
     monkeypatch: pytest.MonkeyPatch,

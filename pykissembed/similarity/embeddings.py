@@ -59,6 +59,10 @@ _GEMINI_MAX_BATCH_SIZE = 100  # Gemini API limit is 100 requests per batch
 _QWEN_MAX_BATCH_SIZE = 32  # qwen3-embedding-8b OpenRouter batch limit
 _JINA_MAX_BATCH_SIZE = 32  # larger jina.ai batches intermittently 400; 32 verified reliable
 
+# Worth retrying on OpenRouter and Jina besides 429 and 5xx: jina.ai can answer
+# a valid batch with 400, and OpenRouter reports its own timeouts as 408.
+_BEARER_RETRY_STATUSES = frozenset({400, 408})
+
 
 class EmbeddingResponseError(TypeError, ValueError):
     """Raised when an embedding response has an invalid runtime type."""
@@ -299,6 +303,11 @@ def _get_embeddings_with_retry(
     -------
     list[list[float]]
         Embedding vectors, one per input text.
+
+    Raises
+    ------
+    ValueError
+        If a batch does not return exactly one vector per input text.
     """
     encoder = _get_tiktoken_encoding()
     truncated = [_truncate_to_token_limit(t, max_tokens, encoder) for t in texts]
@@ -319,6 +328,13 @@ def _get_embeddings_with_retry(
                     time.sleep(_RETRY_DELAYS[attempt])
                 else:
                     raise
+
+        # Checked per batch: a short batch and a long one would cancel out in
+        # the total and shift the vectors between them onto the wrong texts.
+        received = len(all_embeddings) - batch_start
+        if received != len(batch):
+            msg = f"embedding API returned {received} embeddings for {len(batch)} inputs"
+            raise ValueError(msg)
 
     return all_embeddings
 
@@ -393,8 +409,7 @@ def _build_bearer_caller(
 ) -> tuple[Callable[[list[str]], list[list[float]]], Callable[[Exception], bool]]:
     """Build request/retry callables for a bearer-authenticated JSON endpoint.
 
-    Serves every provider whose response lists input-ordered vectors under
-    ``data`` (OpenRouter-hosted models and Jina); the requests library comes
+    Serves the OpenRouter-hosted models and Jina; the requests library comes
     from ``pykissembed[cloud]`` and is loaded only when one is requested.
 
     Parameters
@@ -418,7 +433,7 @@ def _build_bearer_caller(
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
     def _request(truncated: list[str]) -> list[list[float]]:
-        """Send an embedding request and parse its input-ordered response.
+        """Send an embedding request and parse its response.
 
         Parameters
         ----------
@@ -428,7 +443,7 @@ def _build_bearer_caller(
         Returns
         -------
         list[list[float]]
-            Embedding vectors from the ``data`` field of the JSON response.
+            Embedding vectors from the ``data`` field, in input order.
 
         Raises
         ------
@@ -440,13 +455,57 @@ def _build_bearer_caller(
         if not _is_str_object_dict(data) or "data" not in data:
             msg = f"Unexpected API response: {data}"
             raise ValueError(msg)
-        return _parse_unindexed_response(data)
+        return _parse_bearer_response(data)
 
-    return (_request, lambda e: isinstance(e, (timeout_error, http_error)))
+    return (
+        _request,
+        _partial(
+            _is_retryable_http_error,
+            timeout_error=timeout_error,
+            http_error=http_error,
+            extra_statuses=_BEARER_RETRY_STATUSES,
+        ),
+    )
 
 
-def _parse_unindexed_response(payload: object) -> list[list[float]]:
-    """Validate an embedding response whose items are already input-ordered.
+def _restore_input_order(embeddings: list[list[float]], indices: list[object]) -> list[list[float]]:
+    """Sort vectors by the ``index`` their response items carry.
+
+    Neither OpenRouter nor Jina promises input order, and OpenRouter documents
+    ``index`` as optional, so a response without any keeps its own order.
+
+    Parameters
+    ----------
+    embeddings : list[list[float]]
+        Validated vectors in response order.
+    indices : list[object]
+        Each item's raw ``index``, ``None`` when absent.
+
+    Returns
+    -------
+    list[list[float]]
+        The vectors in input order.
+
+    Raises
+    ------
+    ValueError
+        If the indices do not number the vectors from zero exactly once each.
+    """
+    if all(index is None for index in indices):
+        return embeddings
+    by_index = {
+        index: embedding
+        for index, embedding in zip(indices, embeddings, strict=True)
+        if isinstance(index, int) and not isinstance(index, bool)
+    }
+    if by_index.keys() != set(range(len(embeddings))):
+        msg = f"embedding API returned invalid indices for {len(embeddings)} embeddings"
+        raise ValueError(msg)
+    return [by_index[index] for index in range(len(embeddings))]
+
+
+def _parse_bearer_response(payload: object) -> list[list[float]]:
+    """Validate an OpenRouter or Jina response and restore input order.
 
     Parameters
     ----------
@@ -456,14 +515,15 @@ def _parse_unindexed_response(payload: object) -> list[list[float]]:
     Returns
     -------
     list[list[float]]
-        Validated embedding vectors in response order.
+        Validated embedding vectors in input order.
 
     Raises
     ------
     EmbeddingResponseError
         If the response envelope or vector container has an invalid type.
     ValueError
-        If a vector contains a boolean, non-number, or non-finite component.
+        If a vector contains a boolean, non-number, or non-finite component,
+        or the items carry invalid indices.
     """
     if not _is_str_object_dict(payload):
         msg = "embedding API returned a non-object response"
@@ -473,6 +533,7 @@ def _parse_unindexed_response(payload: object) -> list[list[float]]:
         msg = "embedding API response does not contain a data array"
         raise EmbeddingResponseError(msg)
     embeddings: list[list[float]] = []
+    indices: list[object] = []
     for item_index, item in enumerate(raw_data):
         if not _is_str_object_dict(item):
             msg = f"embedding API returned a non-object item at index {item_index}"
@@ -492,7 +553,8 @@ def _parse_unindexed_response(payload: object) -> list[list[float]]:
                 raise ValueError(msg)
             components.append(float(component))
         embeddings.append(components)
-    return embeddings
+        indices.append(item.get("index"))
+    return _restore_input_order(embeddings, indices)
 
 
 def _parse_voyage_embedding_item(

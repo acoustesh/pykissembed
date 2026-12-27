@@ -10,6 +10,7 @@ def is_retryable_http_error(
     timeout_error: type[Exception],
     *,
     http_error: type[Exception] | None = None,
+    extra_statuses: frozenset[int] = frozenset(),
 ) -> bool:
     """Classify timeout, rate-limit, and server failures for retry.
 
@@ -21,6 +22,8 @@ def is_retryable_http_error(
         Provider timeout exception type.
     http_error : type[Exception] | None
         Required HTTP exception type, if the provider exposes one.
+    extra_statuses : frozenset[int]
+        Further status codes this provider is known to recover from.
 
     Returns
     -------
@@ -30,12 +33,13 @@ def is_retryable_http_error(
     if isinstance(exc, timeout_error):
         return True
     # Jev accepts response-bearing failures from its generic request boundary;
-    # Voyage requires the transport's HTTPError type before reading a status.
+    # the embedding transports require their HTTPError type before reading a status.
     if http_error is not None and not isinstance(exc, http_error):
         return False
     response = getattr(exc, "response", None)
     status_code = getattr(response, "status_code", None)
     return isinstance(status_code, int) and (
-        status_code == _HTTP_TOO_MANY_REQUESTS
+        status_code in extra_statuses
+        or status_code == _HTTP_TOO_MANY_REQUESTS
         or _HTTP_SERVER_ERROR_MIN <= status_code < _HTTP_SERVER_ERROR_MAX
     )

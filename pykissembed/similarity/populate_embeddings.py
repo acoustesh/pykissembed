@@ -346,10 +346,10 @@ def _populate_provider(
         else:
             embeddings = _request_embeddings(texts, provider=cfg.provider)
 
-        # strict=True is the whole safety story here: texts and embeddings are
-        # built in the same order, so a short response would otherwise shift
-        # every later vector onto the wrong function and quietly corrupt the
-        # cache with mislabelled embeddings.
+        # Texts and embeddings are built in the same order, so a missing vector
+        # would shift every later one onto the wrong function and quietly
+        # corrupt the cache. get_embeddings_batch already rejects a wrong
+        # count per request; strict=True is the backstop.
         new_embeddings = {
             getattr(func, hash_attr): emb for func, emb in zip(uncached, embeddings, strict=True)
         }
