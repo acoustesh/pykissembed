@@ -90,6 +90,8 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
+# Rules below are referenced by name, which ruff only accepts in preview mode.
+preview = true
 select = ["ALL"]
 ignore = [
     # --- Formatter conflicts / documentation style ---
