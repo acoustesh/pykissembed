@@ -81,7 +81,7 @@ pykissembed = "pykissembed.plugin"
 dev = [
     "pytest-cov>=5.0",
     "pytest-xdist>=3.6",
-    "ruff>=0.15.20",
+    "ruff>=0.17.7",
     "twine>=6.0",
     "ty>=1.5",
 ]
@@ -172,21 +172,21 @@ ignore = [
     "suspicious-subprocess-import",    # subprocess imports use fixed argv lists without a shell
     "suspicious-pickle-import",    # controlled pickle use is limited to the provider round-trip test
     "import-private-name", # private imports are intentional for pytest internals and project tests
-    "no-self-use", # provider protocol methods and pytest hooks need instance signatures
+    "unused-self", # provider protocol methods and pytest hooks need instance signatures
     "too-many-statements-in-try-clause", # broad try boundaries preserve failure isolation at tool/API boundaries
-    "incorrect-blank-line-before-class",    # incorrect-blank-line-before-class — wants a blank line before class docstrings; mutually exclusive with D211 (no blank line), which this project follows
-    "multi-line-summary-second-line",    # multi-line-summary-second-line — wants the summary to start on line 2; mutually exclusive with D212 (summary on line 1, the NumPy-docstring style used here)
-    "non-imperative-mood",    # non-imperative-mood — first docstring word need not be imperative ("Returns…" is fine in NumPy style)
+    "incorrect-blank-line-before-class-docstring",    # incorrect-blank-line-before-class — wants a blank line before class docstrings; mutually exclusive with D211 (no blank line), which this project follows
+    "multiline-docstring-summary-on-first-line",    # multi-line-summary-second-line — wants the summary to start on line 2; mutually exclusive with D212 (summary on line 1, the NumPy-docstring style used here)
+    "non-imperative-docstring-summary",    # non-imperative-mood — first docstring word need not be imperative ("Returns…" is fine in NumPy style)
     "undocumented-public-method", "undocumented-public-function", "undocumented-magic-method", "undocumented-public-init",  # undocumented public method / public function / magic method / __init__ — docstrings optional on test helpers and dunders
     # --- Size / complexity thresholds (complexity is governed by pykissembed's own gate) ---
     "too-many-nested-blocks", # too-many-nested-blocks
     "too-many-return-statements", # too-many-return-statements
     "too-many-branches", # too-many-branches
-    "too-many-arguments", # too-many-arguments
+    "too-many-parameters", # too-many-arguments
     "too-many-locals", # too-many-locals
     "too-many-statements", # too-many-statements
     "too-many-boolean-expressions", # too-many-boolean-expressions
-    "too-many-positional-arguments", # too-many-positional-arguments
+    "too-many-positional-parameters", # too-many-positional-arguments
     "complex-structure",    # complex-structure — McCabe complexity; tracked by pykissembed's complexity check instead
    
 ]
@@ -211,7 +211,7 @@ runtime-evaluated-decorators = ["typer.Typer.callback", "typer.Typer.command"]
 # regression is documented in tests/test_similarity_parity.py). Verified by
 # testing the __init__.py addition directly: it broke `from
 # _similarity_backend import ...`'s bare-name resolution — see git history.
-"tests/**" = ["missing-type-function-argument", "missing-return-type-public-function", "missing-return-type-private-function", "assert", "magic-value-comparison", "suspicious-subprocess-import", "implicit-namespace-package", "import-private-name", "no-self-use"]
+"tests/**" = ["unannotated-parameter", "missing-return-annotation-for-public-function", "missing-return-annotation-for-private-function", "assert", "magic-value-comparison", "suspicious-subprocess-import", "implicit-namespace-package", "import-private-name", "unused-self"]
 "pykissembed/tests/fixtures/**" = ["ALL"]
 # S603 (subprocess-without-shell-equals-true) — approved for these exact files:
 # each call passes an argv sequence to a known executable without invoking a shell.
