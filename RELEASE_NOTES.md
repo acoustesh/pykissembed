@@ -1,3 +1,22 @@
+# v0.3.14 release notes
+
+Changes since `v0.3.13`:
+
+- Speed up CPU PCA in the similarity checks when embeddings have more
+  dimensions than there are functions, the usual case. On this repository's
+  own embeddings the combined-provider fit drops from 0.65 s to 0.29 s.
+  Component counts are unchanged and similarity scores move by less than
+  0.00001. Other shapes still use scikit-learn, and the CUDA path is unchanged.
+- Stop recommending CuPy on macOS, where it cannot be installed. PCA runs on
+  the CPU there without a warning.
+- Fix installing the `gpu` extra on macOS. It now installs nothing there
+  instead of failing, so `uv sync --all-extras` works. Linux and Windows still
+  get CuPy for CUDA 13.
+
+- [pykissembed 0.3.14](https://test.pypi.org/project/pykissembed/0.3.14/)
+- [pykissembed-cloud 0.3.14](https://test.pypi.org/project/pykissembed-cloud/0.3.14/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.13...v0.3.14)
+
 # v0.3.13 release notes
 
 Changes since `v0.3.12`:

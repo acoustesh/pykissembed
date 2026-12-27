@@ -508,7 +508,7 @@ Then:
 uv add "pykissembed[all]"
 uv lock --upgrade-package pykissembed --upgrade-package pykissembed-cloud
 uv sync
-uv run pykissembed --version    # should show 0.3.13
+uv run pykissembed --version    # should show 0.3.14
 ```
 
 After installing, configure a provider and run the suite. Missing embeddings
