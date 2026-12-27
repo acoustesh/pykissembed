@@ -729,6 +729,26 @@ class TestSaveBaselines:
         assert baselines["openai_text_embeddings"] == {"old": [0.0], "new": [1.0]}
 
     @staticmethod
+    def test_merge_embedding_caches_coerces_in_place() -> None:
+        """Whole-number components become floats without replacing the shared dict."""
+        cache = {"old": [1, 0]}
+        baselines: dict[str, object] = {"openai_text_embeddings": cache}
+
+        merge_embedding_caches(baselines, {"openai_text_embeddings": {"new": [0.5, 0.5]}})
+
+        assert baselines["openai_text_embeddings"] is cache
+        assert cache == {"old": [1.0, 0.0], "new": [0.5, 0.5]}
+        assert all(isinstance(value, float) for vector in cache.values() for value in vector)
+
+    @staticmethod
+    @pytest.mark.parametrize("cache", [["not a dict"], {1: [0.5]}])
+    def test_merge_embedding_caches_rejects_malformed_cache(cache: object) -> None:
+        """A cache that is not keyed by string names the offending entry."""
+        baselines: dict[str, object] = {"openai_text_embeddings": cache}
+        with pytest.raises(TypeError, match=r"openai_text_embeddings must be a dict\["):
+            merge_embedding_caches(baselines, {"openai_text_embeddings": {"new": [0.5]}})
+
+    @staticmethod
     def test_missing_embedding_cache_is_created() -> None:
         """A missing provider cache is initialized in shared baselines."""
         baselines: dict[str, object] = {}

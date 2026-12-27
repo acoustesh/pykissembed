@@ -12,7 +12,7 @@ Everything else — client construction, batching, response parsing,
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -77,7 +77,7 @@ class OpenAICompatProvider:
     base_url: ClassVar[str] = _OPENROUTER_BASE_URL
     api_key_env: ClassVar[str] = _API_KEY_ENV
     api_key_url: ClassVar[str] = _OPENROUTER_KEY_URL
-    extra_body: ClassVar[dict[str, Any] | None] = None
+    extra_body: ClassVar[dict[str, object] | None] = None
     input_prefix: ClassVar[str] = ""
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
@@ -118,7 +118,7 @@ class OpenAICompatProvider:
         vectors: list[list[float]] = []
         for start in range(0, len(inputs), self.batch_size):
             chunk = [self.input_prefix + t for t in inputs[start : start + self.batch_size]]
-            if self.extra_body:
+            if self.extra_body is not None:
                 response = client.embeddings.create(
                     input=chunk,
                     model=self.model_id,
@@ -151,7 +151,7 @@ class OpenAICompatProvider:
         return bool(os.environ.get(self.api_key_env))
 
 
-def _extract_embeddings(response: Any) -> list[list[float]]:
+def _extract_embeddings(response: object) -> list[list[float]]:
     """Pull the embedding vectors out of an OpenAI ``CreateEmbeddingResponse``.
 
     The response keeps the order of the input batch in the ``data`` list.

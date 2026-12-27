@@ -258,12 +258,12 @@ def _tolerant_parse(text: str) -> dict[str, object] | None:
     no_block_comments = re.sub(r"/\*.*?\*/", "", no_line_comments, flags=re.DOTALL)
     no_trailing_commas = re.sub(r",(\s*[}\]])", r"\1", no_block_comments)
     try:
-        data = json.loads(no_trailing_commas)
+        data: object = json.loads(no_trailing_commas)
     except json.JSONDecodeError:
         return None
     if not isinstance(data, dict):
         return None
-    return data
+    return {str(key): value for key, value in data.items()}
 
 
 def _patch_key(text: str, key: str, value: object) -> str:
@@ -343,4 +343,4 @@ def _detect_indent(text: str) -> str:
         (VS Code's default) if the file has no indented lines at all.
     """
     match = re.search(r"\n([ \t]+)\S", text)
-    return match.group(1) if match else _DEFAULT_INDENT
+    return str(match.group(1)) if match else _DEFAULT_INDENT

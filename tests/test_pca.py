@@ -61,6 +61,17 @@ def gpu_backend(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
     return shapes
 
 
+def _cache(values: np.ndarray) -> dict[str, list[float]]:
+    """Key each row of *values* like a provider's embedding cache.
+
+    Returns
+    -------
+    dict[str, list[float]]
+        Row vectors keyed by row number.
+    """
+    return {str(i): row.tolist() for i, row in enumerate(values)}
+
+
 def _functions(rows: np.ndarray) -> list[FunctionInfo]:
     return [
         FunctionInfo(
@@ -84,7 +95,7 @@ def test_gpu_variance_matches_sklearn(
     """One reduced SVD of the data reproduces sklearn's variance and component count."""
     values = np.random.default_rng(42).normal(size=shape).astype(np.float32)
     values += np.arange(shape[1], dtype=np.float32)
-    cache = {str(i): row.tolist() for i, row in enumerate(values)}
+    cache = _cache(values)
     model, count, is_gpu = pca.fit_pca(cache, 0.8)
     reference = PCA(n_components=min(shape), svd_solver="full").fit(values)
     expected_count = int(np.searchsorted(np.cumsum(reference.explained_variance_ratio_), 0.8)) + 1
@@ -105,7 +116,7 @@ def test_wide_gpu_projection_and_cache_match_sklearn(
     rng = np.random.default_rng(42)
     values = (rng.normal(size=(20, rank)) @ rng.normal(size=(rank, 96))).astype(np.float32)
     values += 5
-    cache = {str(i): row.tolist() for i, row in enumerate(values)}
+    cache = _cache(values)
     fitted_cache = {}
     result = pca.fit_pca(cache, 0.9, pca_cache=fitted_cache, cache_key="combined")
     assert pca.fit_pca(cache, 0.9, pca_cache=fitted_cache, cache_key="combined") is result
@@ -134,9 +145,7 @@ def test_wide_constant_embeddings_remain_finite(gpu_backend: list[tuple[int, ...
     """Zero-variance inputs retain finite zero projections despite undefined variance."""
     values = np.ones((10, 32), dtype=np.float32)
     with pytest.warns(RuntimeWarning, match="invalid value"):
-        model, count, is_gpu = pca.fit_pca(
-            {str(i): row.tolist() for i, row in enumerate(values)}, 1.0
-        )
+        model, count, is_gpu = pca.fit_pca(_cache(values), 1.0)
     assert model is not None
     assert is_gpu is True
     assert 1 <= count <= len(values)
@@ -164,7 +173,7 @@ def test_cpu_fallback_when_cupy_cannot_run(
 
     monkeypatch.setattr(pca, "_load_cupy_module", fail)
     values = np.random.default_rng(42).normal(size=shape).astype(np.float32)
-    model, count, is_gpu = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 0.9)
+    model, count, is_gpu = pca.fit_pca(_cache(values), 0.9)
     assert model is not None
     assert isinstance(model, PCA) is uses_sklearn
     assert is_gpu is False
@@ -178,7 +187,7 @@ def test_wide_cpu_pca_matches_sklearn(monkeypatch: pytest.MonkeyPatch, rank: int
     rng = np.random.default_rng(42)
     values = (rng.normal(size=(20, rank)) @ rng.normal(size=(rank, 96))).astype(np.float32)
     values += 5
-    model, count, _ = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 0.9)
+    model, count, _ = pca.fit_pca(_cache(values), 0.9)
     assert model is not None
     assert not isinstance(model, PCA)
     reference = PCA(n_components=20, svd_solver="full").fit(values)
@@ -204,7 +213,7 @@ def test_wide_constant_embeddings_remain_finite_on_cpu(monkeypatch: pytest.Monke
     monkeypatch.setattr(pca, "_load_gpu_backend", lambda: None)
     values = np.ones((10, 32), dtype=np.float32)
     with pytest.warns(RuntimeWarning, match="invalid value"):
-        model, count, _ = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 1.0)
+        model, count, _ = pca.fit_pca(_cache(values), 1.0)
     assert model is not None
     assert not isinstance(model, PCA)
     assert 1 <= count <= len(values)
@@ -222,7 +231,7 @@ def test_cpu_warning_only_where_cuda_is_installable(
     monkeypatch.setattr(platform, "system", lambda: system)
     monkeypatch.setattr(pca, "_load_gpu_backend", lambda: None)
     values = np.random.default_rng(42).normal(size=(20, 96)).astype(np.float32)
-    model, count, _ = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 0.9)
+    model, count, _ = pca.fit_pca(_cache(values), 0.9)
     assert model is not None
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -242,7 +251,7 @@ def test_real_gpu_wide_pca_avoids_feature_squared_storage() -> None:
     """Fit a matrix whose fp32 feature covariance alone would exceed 12 GiB."""
     _require_gpu()
     values = np.random.default_rng(42).normal(size=(32, 65536)).astype(np.float32)
-    cache = {str(i): row.tolist() for i, row in enumerate(values)}
+    cache = _cache(values)
     model, count, is_gpu = pca.fit_pca(cache, 0.9)
     assert model is not None
     assert is_gpu is True
@@ -259,7 +268,7 @@ def test_real_gpu_pca_transforms_functions(shape: tuple[int, int]) -> None:
     """Real CuPy PCA reduces function embeddings for wide and tall inputs alike."""
     _require_gpu()
     values = np.random.default_rng(42).normal(size=shape).astype(np.float32)
-    model, count, is_gpu = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 0.9)
+    model, count, is_gpu = pca.fit_pca(_cache(values), 0.9)
     assert model is not None
     assert is_gpu is True
     functions = _functions(values[:5])

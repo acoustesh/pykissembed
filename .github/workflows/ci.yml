@@ -39,6 +39,39 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
 
+  # The lint gate above covers only [tool.pykissembed] paths. This job also checks
+  # tests/ and the cloud package, and is the only one that runs ty. It uses the
+  # locked versions, so a new release of a tool cannot fail unrelated changes.
+  static-analysis:
+    name: Ruff, ty and BasedPyright (core, cloud and tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install the locked tools and dependencies
+        run: |
+          python -m pip install --upgrade pip uv
+          uv sync --locked --all-packages --group dev
+      # RUF202 asks for new rule names that the oldest supported Ruff rejects.
+      - name: Ruff
+        run: uv run --no-sync ruff check --ignore RUF202 .
+      - name: ty (core and tests)
+        run: uv run --no-sync ty check
+      - name: ty (cloud)
+        working-directory: pykissembed_cloud
+        run: uv run --no-sync ty check
+      # Exits non-zero for a new finding, and also when a baselined one is gone.
+      # In that case run it locally, which updates the baseline, and commit that.
+      - name: BasedPyright (core and tests)
+        run: uv run --no-sync basedpyright
+      - name: BasedPyright (cloud)
+        working-directory: pykissembed_cloud
+        run: uv run --no-sync basedpyright
+
   build:
     name: Build ${{ matrix.name }} sdist + wheel
     runs-on: ubuntu-latest

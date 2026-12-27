@@ -101,6 +101,15 @@ populated for all providers through their APIs while tests run. To keep
 code-derived data local, pass `--cached-only` or set `cached_only = true` in
 `[tool.pykissembed]`.
 
+The `lint_typecheck.py` check runs Ruff and
+[BasedPyright](https://docs.basedpyright.com/) with your project's own
+settings, from `[tool.basedpyright]` or an existing `[tool.pyright]`. Use only
+one of the two: with both, BasedPyright ignores them and applies its defaults.
+Without a `typeCheckingMode`, it applies its `recommended` rules, which are
+stricter than pyright's defaults. To keep existing findings out of the gate, run
+`basedpyright --writebaseline` and commit `.basedpyright/baseline.json`. The
+check reads that file but never changes it.
+
 The `no_suppressions.py` check is a strict, non-ratcheted gate. It scans every
 `.py` file below the consumer project root for `# type: ignore`, `# noqa`,
 checker-specific ignore directives (`ruff`, `pyright`, `ty`, and `mypy`), and
@@ -139,13 +148,13 @@ gradually fix and ratchet downward.
 
 ### Excluding Jupyter notebooks
 
-By default, pykissembed does **not** run ruff or similarity checks against
-`.ipynb` files (notebooks typically contain exploratory code with relaxed
+By default, pykissembed does **not** apply ruff, BasedPyright or similarity
+checks to `.ipynb` files (notebooks typically contain exploratory code with relaxed
 hygiene). To opt in:
 
 ```toml
 [tool.pykissembed]
-include_notebooks = true   # apply ruff + similarity to .ipynb too
+include_notebooks = true   # apply ruff, BasedPyright and similarity to .ipynb too
 ```
 
 The `[tool.pykissembed]` config reference:
@@ -156,7 +165,7 @@ The `[tool.pykissembed]` config reference:
 | `mode` | `"ratchet"` | `"ratchet"` (per-baseline) or `"strict"` (zero tolerance) |
 | `baseline_dir` | `"tests/baselines"` | Where committed JSON envelopes live |
 | `cache_dir` | `"tests/.pykissembed_cache"` | Deprecated compatibility setting; ignored by cloud caches |
-| `include_notebooks` | `false` | If true, run ruff/similarity against `.ipynb` files |
+| `include_notebooks` | `false` | If true, run ruff, BasedPyright and similarity against `.ipynb` files |
 | `cached_only` | `false` | If true, skip similarity checks with missing embeddings instead of calling providers |
 | `wrapper_max_call_sites` | `1` | Maximum static call sites allowed for an exact pass-through wrapper |
 | `wrapper_exclude` | `[]` | Glob patterns for intentional wrappers (`relative/path.py:QualifiedName`) |

@@ -127,7 +127,6 @@ ignore = [
     "implicit-namespace-package",  # implicit-namespace-package — test/fixture dirs intentionally have no __init__.py
     "function-call-in-default-argument",    # function-call-in-default-argument — calls in defaults OK for module-level Path constants
     "missing-return-type-public-function",  # missing-return-type-public-function — return annotations optional on helpers
-    "any-type",  # any-type — typing.Any allowed at dynamic boundaries (kwargs, JSON payloads)
     "f-string-in-exception",   # f-string-in-exception — f-string literals directly in `raise X(f"…")` accepted without a msg variable
     "try-except-continue",    # try-except-continue — continuing past per-item errors is deliberate in scan loops
     "manual-dict-comprehension", # manual-dict-comprehension — explicit dict-building loops kept for readability
@@ -143,6 +142,9 @@ ignore = [
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.Any".msg = "Use a specific type, a generic, a Protocol or object."
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["missing-type-function-argument", "missing-return-type-public-function", "missing-return-type-private-function", "assert", "magic-value-comparison", "no-self-use"]
@@ -174,6 +176,9 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 
-[tool.pyright]
+# Existing findings are in .basedpyright/baseline.json; anything new fails.
+[tool.basedpyright]
 include = ["pykissembed_cloud", "tests"]
+typeCheckingMode = "all"
+enableTypeIgnoreComments = false
 pythonVersion = "3.12"

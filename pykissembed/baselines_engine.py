@@ -24,7 +24,7 @@ import tempfile
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, TypedDict, TypeGuard
 
 from filelock import FileLock
 from jsonschema import Draft7Validator
@@ -89,7 +89,15 @@ class BaselineEnvelope:
     path: Path | None = None
 
 
-def is_v1_envelope(value: object) -> TypeGuard[dict[str, Any]]:
+class V1Envelope(TypedDict):
+    """A baseline file's JSON document."""
+
+    schema_version: str
+    kind: str
+    data: dict[str, JsonValue]
+
+
+def is_v1_envelope(value: object) -> TypeGuard[V1Envelope]:
     """Return ``True`` if *value* is a valid v1 envelope.
 
     Parameters
@@ -105,8 +113,9 @@ def is_v1_envelope(value: object) -> TypeGuard[dict[str, Any]]:
     """
     if not isinstance(value, dict):
         return False
+    version: object = value.get("schema_version")
     return (
-        value.get("schema_version") == SCHEMA_VERSION
+        version == SCHEMA_VERSION
         and isinstance(value.get("kind"), str)
         and isinstance(value.get("data"), dict)
     )
@@ -142,24 +151,16 @@ def load_envelope(path: Path, kind: str) -> BaselineEnvelope:
     with path.open(encoding="utf-8") as f:
         raw: object = json.load(f)
 
-    if is_v1_envelope(raw):
-        _load_validator().validate(raw)
-        return BaselineEnvelope(
-            kind=str(raw["kind"]),
-            data=dict(raw["data"]),
-            path=path,
-        )
-
     # A malformed envelope must fail validation here; migrating it as v0
     # would nest it inside a new envelope and hide the corruption.
     if isinstance(raw, dict) and "schema_version" in raw and "kind" in raw and "data" in raw:
         _load_validator().validate(raw)
 
-    if not isinstance(raw, dict):
-        raw_dict: dict[str, Any] = {}
-    else:
-        raw_dict = dict(raw)
-    envelope = BaselineEnvelope(kind=kind, data=raw_dict, path=path)
+    if is_v1_envelope(raw):
+        return BaselineEnvelope(kind=raw["kind"], data=raw["data"], path=path)
+
+    data = {str(key): value for key, value in raw.items()} if isinstance(raw, dict) else {}
+    envelope = BaselineEnvelope(kind=kind, data=data, path=path)
     # Persist the migration so later loads take the v1 path.
     save_envelope(path, envelope)
     return envelope
@@ -238,7 +239,9 @@ def locked_envelope(path: Path, kind: str) -> Generator[BaselineEnvelope]:
         yield load_envelope(path, kind=kind)
 
 
-def ratchet(data: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+def ratchet(
+    data: Mapping[str, JsonValue], current: Mapping[str, JsonValue]
+) -> dict[str, JsonValue]:
     """Lower baselines where *current* is below the baseline.
 
     Refuses to raise baselines — a ratchet only goes downward. This
@@ -254,10 +257,10 @@ def ratchet(data: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
 
     Returns
     -------
-    dict[str, Any]
+    dict[str, JsonValue]
         New baseline dict with values lowered where current < baseline.
     """
-    result: dict[str, Any] = {}
+    result: dict[str, JsonValue] = {}
     for key, baseline_value in data.items():
         current_value = current.get(key)
         if isinstance(baseline_value, dict):

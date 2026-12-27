@@ -6,6 +6,7 @@ import ast
 import re
 import tomllib
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import pytest
 
@@ -37,6 +38,24 @@ FORBIDDEN_PACKAGES = frozenset(
     },
 )
 FORBIDDEN_PREFIXES = ("cuda-", "nvidia-")
+
+
+class _Requirement(TypedDict):
+    """One dependency entry of a locked package."""
+
+    name: str
+    extra: NotRequired[list[str]]
+
+
+# The functional form is needed for the hyphenated uv.lock key.
+_LockedPackage = TypedDict(
+    "_LockedPackage",
+    {
+        "dependencies": list[_Requirement],
+        "optional-dependencies": dict[str, list[_Requirement]],
+    },
+    total=False,
+)
 
 
 def _canonical_dependency_name(requirement: str) -> str:
@@ -76,7 +95,9 @@ def _assert_allowed(
     assert not forbidden, f"{source.relative_to(REPO_ROOT)} contains {forbidden!r}"
 
 
-def _locked_dependencies(packages: dict[str, dict], roots: list[dict]) -> set[str]:
+def _locked_dependencies(
+    packages: dict[str, _LockedPackage], roots: list[_Requirement]
+) -> set[str]:
     """Return distributions reachable from *roots* in a uv lock.
 
     Returns

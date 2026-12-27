@@ -231,7 +231,7 @@ def state_for(
 
 
 # Public re-export. Both consumer checks need symbol extraction, and a
-# private name imported across modules trips pyright's reportPrivateUsage.
+# private name imported across modules trips basedpyright's reportPrivateUsage.
 extract_symbol_states = _extract_symbol_states
 
 

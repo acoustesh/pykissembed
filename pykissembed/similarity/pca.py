@@ -9,7 +9,7 @@ from __future__ import annotations
 import platform
 import warnings
 from importlib import import_module
-from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TypeGuard, runtime_checkable
 
 import numpy as np
 import numpy.typing as npt
@@ -32,12 +32,12 @@ _MIN_EMBEDDINGS_FOR_PCA = 10
 class _CupyArray(Protocol):
     """Minimal CuPy array protocol used at dynamic boundaries."""
 
-    def get(self) -> npt.NDArray[np.floating[Any]]:
+    def get(self) -> npt.NDArray[np.floating]:
         """Return host (NumPy) array.
 
         Returns
         -------
-        npt.NDArray[np.floating[Any]]
+        npt.NDArray[np.floating]
             The array copied to host (NumPy) memory.
         """
         ...
@@ -234,7 +234,7 @@ def _load_cupy_module() -> _CupyModule:
     return cp_module
 
 
-def _is_floating_array(value: object) -> TypeGuard[npt.NDArray[np.floating[Any]]]:
+def _is_floating_array(value: object) -> TypeGuard[npt.NDArray[np.floating]]:
     """Return whether *value* is a NumPy array with a floating dtype.
 
     Parameters
@@ -252,7 +252,7 @@ def _is_floating_array(value: object) -> TypeGuard[npt.NDArray[np.floating[Any]]
     return isinstance(value, np.ndarray) and bool(np.issubdtype(value.dtype, np.floating))
 
 
-def _to_numpy_float_array(value: object, *, name: str) -> npt.NDArray[np.floating[Any]]:
+def _to_numpy_float_array(value: object, *, name: str) -> npt.NDArray[np.floating]:
     """Validate and convert dynamic arrays to NumPy floating arrays.
 
     Parameters
@@ -264,7 +264,7 @@ def _to_numpy_float_array(value: object, *, name: str) -> npt.NDArray[np.floatin
 
     Returns
     -------
-    npt.NDArray[np.floating[Any]]
+    npt.NDArray[np.floating]
         The input array validated as a floating NumPy ndarray.
 
     Raises
@@ -281,7 +281,7 @@ def _to_numpy_float_array(value: object, *, name: str) -> npt.NDArray[np.floatin
     return value
 
 
-def _to_numpy_from_cupy(value: object, *, name: str) -> npt.NDArray[np.floating[Any]]:
+def _to_numpy_from_cupy(value: object, *, name: str) -> npt.NDArray[np.floating]:
     """Convert CuPy-like arrays to validated NumPy floating arrays.
 
     Parameters
@@ -293,7 +293,7 @@ def _to_numpy_from_cupy(value: object, *, name: str) -> npt.NDArray[np.floating[
 
     Returns
     -------
-    npt.NDArray[np.floating[Any]]
+    npt.NDArray[np.floating]
         The converted and validated floating NumPy ndarray.
 
     Raises
@@ -399,17 +399,17 @@ class _CupyPCA:
         variance = np.square(_to_numpy_from_cupy(singular, name="singular values"))
         self.explained_variance_ratio_ = variance / variance.sum()
 
-    def transform(self, x: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.floating[Any]]:
+    def transform(self, x: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Project *x* onto the fitted components.
 
         Parameters
         ----------
-        x : npt.NDArray[np.floating[Any]]
+        x : npt.NDArray[np.floating]
             Embedding matrix with the fitted feature count.
 
         Returns
         -------
-        npt.NDArray[np.floating[Any]]
+        npt.NDArray[np.floating]
             One row per input and one column per component, highest
             variance first.
         """
@@ -453,17 +453,17 @@ class _GramPCA:
         self._components_t = (centered.T @ (vectors[:, ::-1] * scale)).astype(np.float32)
         self.explained_variance_ratio_ = variance / variance.sum()
 
-    def transform(self, x: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.floating[Any]]:
+    def transform(self, x: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Project *x* onto the fitted components.
 
         Parameters
         ----------
-        x : npt.NDArray[np.floating[Any]]
+        x : npt.NDArray[np.floating]
             Embedding matrix with the fitted feature count.
 
         Returns
         -------
-        npt.NDArray[np.floating[Any]]
+        npt.NDArray[np.floating]
             One row per input and one column per component, highest
             variance first.
         """

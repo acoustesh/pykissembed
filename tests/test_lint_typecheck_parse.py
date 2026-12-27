@@ -1,4 +1,4 @@
-"""Tests for tolerant JSON parsing of ruff/pyright stdout."""
+"""Tests for tolerant JSON parsing of ruff/basedpyright stdout."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class TestParseToolJson:
 
     @staticmethod
     def test_skips_bracketed_warning_before_object() -> None:
-        """A ``[tag] warning`` line before pyright's object is ignored."""
+        """A ``[tag] warning`` line before basedpyright's object is ignored."""
         out = '[cuml.accel] Warning: version mismatch\n{\n  "generalDiagnostics": []\n}\n'
         assert parse_tool_json(out) == {"generalDiagnostics": []}
 

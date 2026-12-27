@@ -16,7 +16,7 @@ import zlib
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 import numpy as np
 
@@ -42,7 +42,11 @@ from pykissembed.similarity.constants import (
     baselines_file,
     function_hashes_file,
 )
-from pykissembed.similarity.embeddings import compute_combined_embedding, jina_combined_members
+from pykissembed.similarity.embeddings import (
+    compute_combined_embedding,
+    is_str_object_dict,
+    jina_combined_members,
+)
 
 
 def _as_float_list(value: object, *, context: str) -> list[float]:
@@ -77,6 +81,34 @@ def _as_float_list(value: object, *, context: str) -> list[float]:
     return validated
 
 
+def _coerce_embedding_cache(value: object, *, context: str) -> TypeGuard[dict[str, list[float]]]:
+    """Coerce every vector of a provider cache to ``list[float]``, in place.
+
+    Parameters
+    ----------
+    value : object
+        Candidate provider cache from untrusted JSON data.
+    context : str
+        Label used in error messages to identify the offending field.
+
+    Returns
+    -------
+    bool
+        ``True`` once every vector is coerced; ``False`` when *value* is not a
+        dict with string keys.
+    """
+    if not is_str_object_dict(value):
+        return False
+    for key, vec in value.items():
+        # Write the coerced vector back rather than discarding it: JSON stores a
+        # whole-number component as int, so without this the mapping would not
+        # actually match its declared list[float] type. Mutating in place (not
+        # rebuilding) keeps the identity callers rely on — see
+        # merge_embedding_caches, which updates the returned dict.
+        value[key] = _as_float_list(vec, context=f"{context}[{key!r}]")
+    return True
+
+
 def _as_embedding_cache(value: object, *, context: str) -> dict[str, list[float]]:
     """Validate provider cache shape and return a typed mapping.
 
@@ -97,19 +129,9 @@ def _as_embedding_cache(value: object, *, context: str) -> dict[str, list[float]
     TypeError
         If ``value`` is not ``dict[str, list[float]]``.
     """
-    if not isinstance(value, dict):
+    if not _coerce_embedding_cache(value, context=context):
         msg = f"{context} must be a dict[str, list[float]]"
         raise TypeError(msg)
-    for key, vec in value.items():
-        if not isinstance(key, str):
-            msg = f"{context} keys must be str"
-            raise TypeError(msg)
-        # Write the coerced vector back rather than discarding it: JSON stores a
-        # whole-number component as int, so without this the returned mapping
-        # would not actually match its declared list[float] type. Mutating in
-        # place (not rebuilding) keeps the identity callers rely on — see
-        # merge_embedding_caches, which updates the returned dict.
-        value[key] = _as_float_list(vec, context=f"{context}[{key!r}]")
     return value
 
 
@@ -133,13 +155,9 @@ def _as_str_object_dict(value: object, *, context: str) -> dict[str, object]:
     TypeError
         If ``value`` is not a dict with string keys.
     """
-    if not isinstance(value, dict):
-        msg = f"{context} must be a dict"
+    if not is_str_object_dict(value):
+        msg = f"{context} must be a dict with str keys"
         raise TypeError(msg)
-    for key in value:
-        if not isinstance(key, str):
-            msg = f"{context} keys must be str"
-            raise TypeError(msg)
     return value
 
 

@@ -680,7 +680,7 @@ def _descendants(state: _FileState, owner: int) -> set[int]:
     changed = True
     while changed:
         extra = {child for child, parent in state.parents.items() if parent in found} - found
-        found |= extra
+        found.update(extra)
         changed = bool(extra)
     return found
 

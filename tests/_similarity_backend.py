@@ -22,9 +22,11 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
+    from pykissembed.similarity.types import FunctionInfo
+
 
 def compute_similarity_matrix_cpu(
-    functions: list,
+    functions: list[FunctionInfo],
 ) -> NDArray[np.float32]:
     """Compute the NxN cosine-similarity matrix using the CPU path.
 

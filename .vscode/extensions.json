@@ -6,6 +6,7 @@
     "ms-python.vscode-python-envs",
     "ms-python.debugpy",
     "charliermarsh.ruff",
+    "astral-sh.ty",
     "tamasfe.even-better-toml"
   ],
   "unwantedRecommendations": []

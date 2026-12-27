@@ -290,10 +290,11 @@ def yield_type(facts: Facts) -> str:
         return ""
     # Generator[Y, S, R] yields Y: cut at the first top-level comma only,
     # so a nested type like dict[str, int] stays whole.
-    depth, cut = 0, len(match["args"])
-    for index, char in enumerate(match["args"]):
+    args = str(match["args"])
+    depth, cut = 0, len(args)
+    for index, char in enumerate(args):
         depth += {"[": 1, "]": -1}.get(char, 0)
         if char == "," and depth == 0:
             cut = index
             break
-    return match["args"][:cut].strip()
+    return args[:cut].strip()

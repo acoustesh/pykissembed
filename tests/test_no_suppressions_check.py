@@ -114,6 +114,7 @@ def test_project_scan_excludes_tests_environments_and_cache_dirs(
     (tmp_path / "scripts" / "clean.py").write_text("VALUE = 1\n", encoding="utf-8")
     forbidden_source = "VALUE = object()  # type: ignore[assignment]\n"
     excluded_directories = {
+        ".basedpyright",
         ".eggs",
         ".env",
         ".git",

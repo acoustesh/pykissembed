@@ -89,7 +89,7 @@ class TestRatchet:
     @staticmethod
     def test_new_keys_kept() -> None:
         """Keys present in current but not in baseline are kept at current value."""
-        data: dict[str, object] = {"a": 1}
+        data = {"a": 1}
         current = {"a": 1, "b": 2}
         result = ratchet(data, current)
         assert result == {"a": 1, "b": 2}
@@ -105,7 +105,7 @@ class TestRatchet:
     def test_passes_through_unknown_shapes() -> None:
         """Non-numeric, non-dict values pass through unchanged."""
         data = {"label": "hello"}
-        current: dict[str, object] = {"label": "world"}
+        current = {"label": "world"}
         assert ratchet(data, current) == {"label": "hello"}
 
 

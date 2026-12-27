@@ -18,7 +18,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.15"
-keywords = ["pytest", "lint", "ruff", "pyright", "complexity", "docstring", "similarity"]
+keywords = ["pytest", "lint", "ruff", "basedpyright", "complexity", "docstring", "similarity"]
 authors = [{ name = "Alvaro" }]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -43,7 +43,7 @@ dependencies = [
     "jsonschema>=4.21",
     "filelock>=3.12",
     "ruff>=0.7",
-    "pyright[nodejs]>=1.1.411",
+    "basedpyright>=1.40",
     "radon>=6.0",
     "complexipy>=0.5",
     "numpy>=2.4.6",
@@ -83,6 +83,7 @@ dev = [
     "pytest-xdist>=3.6",
     "ruff>=0.15.20",
     "twine>=6.0",
+    "ty>=1.5",
 ]
 
 [tool.hatch.version]
@@ -193,6 +194,9 @@ ignore = [
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.Any".msg = "Use a specific type, a generic, a Protocol or object."
+
 [tool.ruff.lint.flake8-type-checking]
 # Typer resolves command annotations at runtime to construct Click parameters.
 runtime-evaluated-decorators = ["typer.Typer.callback", "typer.Typer.command"]
@@ -219,10 +223,14 @@ runtime-evaluated-decorators = ["typer.Typer.callback", "typer.Typer.command"]
 "pykissembed/tools/docfix/source.py" = ["subprocess-without-shell-equals-true"]
 "tests/fixtures/sample_repo/tests/docstring_format.py" = ["subprocess-without-shell-equals-true"]
 "tests/fixtures/sample_repo/tests/lint_typecheck.py" = ["subprocess-without-shell-equals-true"]
+"tests/test_basedpyright_gate.py" = ["subprocess-without-shell-equals-true"]
 "tests/test_install_extras.py" = ["subprocess-without-shell-equals-true"]
 "tests/test_plugin_collection.py" = ["subprocess-without-shell-equals-true"]
 
-[tool.pyright]
+# Findings that predate the switch from pyright are in .basedpyright/baseline.json;
+# anything new fails. "all" already makes Any, unknown types and missing
+# annotations errors, so no rule needs setting here.
+[tool.basedpyright]
 include = ["pykissembed", "tests"]
 exclude = [
     "**/node_modules",
@@ -231,23 +239,8 @@ exclude = [
     ".venv",
     "tests/fixtures/sample_repo",
 ]
+typeCheckingMode = "all"
 enableTypeIgnoreComments = false
-
-useLibraryCodeForTypes = true
-strictListInference = true
-strictDictionaryInference = true
-strictSetInference = true
-
-reportImplicitOverride = "warning"
-reportImportCycles = "warning"
-reportMissingParameterType = "error"
-reportPrivateUsage = "warning"
-reportUnnecessaryTypeIgnoreComment = "error"
-reportUntypedBaseClass = "warning"
-reportUntypedFunctionDecorator = "warning"
-reportUnusedCallResult = "warning"
-reportUnusedImport = "warning"
-reportUnusedVariable = "warning"
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
@@ -256,3 +249,11 @@ venv = ".venv"
 # src/example_pkg); its imports can never resolve against this venv.
 [tool.ty.src]
 exclude = ["tests/fixtures/sample_repo"]
+
+# Off by default in ty: they report an Any or unknown value reaching a typed
+# variable, return or yield, and generics without type arguments.
+[tool.ty.rules]
+unsound-assignment = "error"
+unsound-return = "error"
+unsound-yield = "error"
+missing-type-argument = "error"

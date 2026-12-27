@@ -22,7 +22,7 @@ import sys
 import tomllib
 from importlib import import_module
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from rich.console import Console
@@ -30,13 +30,16 @@ from rich.table import Table
 
 from pykissembed import __version__
 from pykissembed.baselines_engine import ratchet
-from pykissembed.checks.lint_typecheck import build_report, run_pyright, run_ruff
+from pykissembed.checks.lint_typecheck import build_report, run_basedpyright, run_ruff
 from pykissembed.config import get_config, load_config
 from pykissembed.providers.registry import discover_all
 from pykissembed.tools.docfix import DEFAULT_MODEL as DEFAULT_DOCFIX_MODEL
 from pykissembed.tools.docfix import Request as DocfixRequest
 from pykissembed.tools.docfix import main as run_docfix
 from pykissembed.vscode_settings import sync_vscode_launch, sync_vscode_settings
+
+if TYPE_CHECKING:
+    from pykissembed.baselines_engine import JsonValue
 
 app = typer.Typer(
     name="pykissembed",
@@ -181,7 +184,7 @@ def ratchet_cmd(
     typer.echo(f"Done. {n_lowered} baseline file(s) lowered.")
 
 
-def _compute_current_for(baseline_name: str) -> dict[str, Any]:
+def _compute_current_for(baseline_name: str) -> dict[str, JsonValue]:
     """Dispatch to the right current-diagnostics computer based on filename.
 
     Parameters
@@ -192,9 +195,9 @@ def _compute_current_for(baseline_name: str) -> dict[str, Any]:
 
     Returns
     -------
-    dict[str, Any]
+    dict[str, JsonValue]
         For ``"lint_typecheck.json"``: a ``{"per_file": {...}}`` dict
-        mapping each file to its current ruff+pyright diagnostic count
+        mapping each file to its current ruff+basedpyright diagnostic count
         (empty dict if no ``[tool.pykissembed]`` paths are configured).
 
     Raises
@@ -207,9 +210,11 @@ def _compute_current_for(baseline_name: str) -> dict[str, Any]:
         if not paths:
             return {}
         root = get_config().root
-        report = build_report(run_ruff(paths), run_pyright(paths), root=root)
+        report = build_report(run_ruff(paths), run_basedpyright(paths), root=root)
         return {
-            "per_file": {f: len(d["ruff"]) + len(d["pyright"]) for f, d in report["files"].items()}
+            "per_file": {
+                f: len(d["ruff"]) + len(d["basedpyright"]) for f, d in report["files"].items()
+            }
         }
     msg = f"No current-diagnostics computer for {baseline_name}"
     raise NotImplementedError(msg)
@@ -341,11 +346,11 @@ def type_review(
         ),
     ],
 ) -> None:
-    """Re-run ``pyright`` on each file that has pyright diagnostics in *report*.
+    """Re-run ``basedpyright`` on each file that has basedpyright diagnostics in *report*.
 
-    For each file with a non-empty ``pyright`` list in the report, runs
-    ``pyright`` against just that file so the developer can focus on the
-    failing diagnostics. Pyright's own exit statuses are ignored.
+    For each file with a non-empty ``basedpyright`` list in the report, runs
+    ``basedpyright`` against just that file so the developer can focus on the
+    failing diagnostics. BasedPyright's own exit statuses are ignored.
 
     Parameters
     ----------
@@ -356,23 +361,24 @@ def type_review(
     ------
     typer.Exit
         With status 1 if the report is missing, or status 0 if no file has
-        pyright diagnostics. Otherwise the command returns normally.
+        basedpyright diagnostics. Otherwise the command returns normally.
     """
     if not report.exists():
         typer.echo(f"Report not found: {report}")
         raise typer.Exit(1)
     payload = json.loads(report.read_text(encoding="utf-8"))
     files = payload.get("files", {})
-    pyright_files = [f for f, d in files.items() if d.get("pyright")]
-    if not pyright_files:
-        typer.echo("No pyright errors in report. Nothing to review.")
+    flagged_files = [f for f, d in files.items() if d.get("basedpyright")]
+    if not flagged_files:
+        typer.echo("No basedpyright errors in report. Nothing to review.")
         raise typer.Exit(0)
-    pyright = shutil.which("pyright") or "pyright"
-    for fp in pyright_files:
+    basedpyright = shutil.which("basedpyright") or "basedpyright"
+    for fp in flagged_files:
         typer.echo(f"\n=== {fp} ===")
-        # S603: fixed 2-element argv (resolved pyright binary + a file path
-        # already validated against the loaded report); no shell involved.
-        _ = subprocess.call([pyright, fp])
+        # S603: fixed argv (resolved basedpyright binary + literal flag + a file path
+        # already validated against the loaded report); no shell involved. "lock"
+        # stops a review from rewriting the committed BasedPyright baseline.
+        _ = subprocess.call([basedpyright, "--baselinemode=lock", fp])
 
 
 # ---------------------------------------------------------------------------
@@ -506,7 +512,7 @@ def _parse_pyproject(pyproject_text: str) -> dict[str, object]:
         The parsed TOML table, or an empty table when parsing fails.
     """
     try:
-        return tomllib.loads(pyproject_text)
+        return dict[str, object](tomllib.loads(pyproject_text))
     except tomllib.TOMLDecodeError:
         return {}
 

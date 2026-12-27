@@ -892,7 +892,7 @@ def _testpaths_target_checks(config: pytest.Config, checks_dir: Path) -> bool:
     bool
         ``True`` when a ``testpaths`` entry resolves to *checks_dir* or a check file.
     """
-    testpaths: list[str] = config.getini("testpaths")
+    testpaths = [str(entry) for entry in config.getini("testpaths")]
     for entry in testpaths:
         path = (config.rootpath / entry).resolve()
         if path == checks_dir.resolve() or _is_installed_check_path(str(path), checks_dir):

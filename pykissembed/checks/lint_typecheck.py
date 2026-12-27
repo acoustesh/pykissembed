@@ -1,7 +1,7 @@
-"""Lint + type-check gate (ruff + pyright).
+"""Lint + type-check gate (ruff + basedpyright).
 
 Ported from ``aa-ml/mega-scrapper/tests/test_lint_typecheck.py``. The
-behaviour is identical: run ``ruff check`` and ``pyright`` against the
+behaviour is identical: run ``ruff check`` and ``basedpyright`` against the
 configured paths, produce a JSON report at
 ``tests/baselines/lint_typecheck_report.json``, and fail the test if any
 diagnostic is above the per-file baseline.
@@ -33,7 +33,7 @@ class _FileDiagnostics(TypedDict):
     """Both tools' diagnostics for a single file."""
 
     ruff: list[dict[str, object]]
-    pyright: list[dict[str, object]]
+    basedpyright: list[dict[str, object]]
 
 
 class _Report(TypedDict):
@@ -49,7 +49,7 @@ def _text(record: Mapping[str, object], key: str) -> str:
     Parameters
     ----------
     record
-        One diagnostic as parsed from ruff or pyright.
+        One diagnostic as parsed from ruff or basedpyright.
     key
         Field name.
 
@@ -68,7 +68,7 @@ def _number(record: Mapping[str, object], key: str) -> int:
     Parameters
     ----------
     record
-        One diagnostic as parsed from ruff or pyright.
+        One diagnostic as parsed from ruff or basedpyright.
     key
         Field name.
 
@@ -87,7 +87,7 @@ def _nested(record: Mapping[str, object], key: str) -> Mapping[str, object]:
     Parameters
     ----------
     record
-        One diagnostic as parsed from ruff or pyright.
+        One diagnostic as parsed from ruff or basedpyright.
     key
         Field name.
 
@@ -97,7 +97,7 @@ def _nested(record: Mapping[str, object], key: str) -> Mapping[str, object]:
         The nested mapping, or ``{}`` when absent or not an object.
     """
     value = record.get(key)
-    return value if isinstance(value, dict) else {}
+    return {str(name): item for name, item in value.items()} if isinstance(value, dict) else {}
 
 
 def _resolve_tool(name: str) -> str:
@@ -133,7 +133,7 @@ def run_ruff(paths: list[Path]) -> list[Mapping[str, object]]:
 
     Returns
     -------
-    list[dict[str, Any]]
+    list[Mapping[str, object]]
         The parsed JSON diagnostics from ``ruff check``. Empty if the
         subprocess errors out or times out, ruff produces no stdout, or
         the parsed JSON isn't a list.
@@ -202,24 +202,36 @@ def parse_tool_json(stdout: str) -> object:
     raise json.JSONDecodeError(msg, stdout, 0)
 
 
-def run_pyright(paths: list[Path]) -> list[Mapping[str, object]]:
-    """Run ``pyright --outputjson`` and return ``generalDiagnostics``.
+def run_basedpyright(paths: list[Path]) -> list[Mapping[str, object]]:
+    """Run ``basedpyright --outputjson`` and return ``generalDiagnostics``.
 
     Parameters
     ----------
     paths : list[Path]
-        Directories passed to pyright for checking.
+        Directories passed to basedpyright for checking.
 
     Returns
     -------
-    list[dict[str, Any]]
-        The ``generalDiagnostics`` list from pyright's JSON output.
-        Empty if the subprocess errors out or times out, pyright
+    list[Mapping[str, object]]
+        The ``generalDiagnostics`` list from basedpyright's JSON output.
+        Empty if the subprocess errors out or times out, basedpyright
         produces no stdout, or the parsed JSON isn't a dict.
+
+    Notes
+    -----
+    BasedPyright also checks notebooks and has no command-line option to skip
+    them, so their findings are dropped here unless ``include_notebooks`` is set.
     """
-    cmd = [_resolve_tool("pyright"), "--outputjson", *[str(p) for p in paths]]
+    # Without "lock", a local run rewrites the consumer's BasedPyright baseline
+    # whenever a baselined finding is gone. A gate must not edit what it checks.
+    cmd = [
+        _resolve_tool("basedpyright"),
+        "--outputjson",
+        "--baselinemode=lock",
+        *[str(p) for p in paths],
+    ]
     try:
-        # S603: fixed argv (resolved pyright binary + literal flags +
+        # S603: fixed argv (resolved basedpyright binary + literal flags +
         # configured directory paths); no shell involved.
         result = subprocess.run(
             cmd, capture_output=True, text=True, check=False, timeout=120
@@ -238,12 +250,13 @@ def run_pyright(paths: list[Path]) -> list[Mapping[str, object]]:
     records: list[Mapping[str, object]] = [
         item for item in diagnostics if isinstance(item, dict)
     ]
-    return records
+    skipped = () if include_notebooks() else (".ipynb",)
+    return [record for record in records if not _text(record, "file").endswith(skipped)]
 
 
 def build_report(
     ruff_diags: list[Mapping[str, object]],
-    pyright_diags: list[Mapping[str, object]],
+    basedpyright_diags: list[Mapping[str, object]],
     *,
     root: Path,
 ) -> _Report:
@@ -251,23 +264,23 @@ def build_report(
 
     Parameters
     ----------
-    ruff_diags : list[dict[str, Any]]
+    ruff_diags : list[Mapping[str, object]]
         Parsed ruff JSON diagnostics.
-    pyright_diags : list[dict[str, Any]]
-        Parsed pyright ``generalDiagnostics`` entries.
+    basedpyright_diags : list[Mapping[str, object]]
+        Parsed basedpyright ``generalDiagnostics`` entries.
     root : Path
         Project root used to make file paths relative.
 
     Returns
     -------
-    dict[str, Any]
+    _Report
         A dict with two keys: ``"files"`` mapping each file's path
         (relative to *root*, or the raw reported path if it isn't
-        under *root*) to its ``"ruff"`` and ``"pyright"`` diagnostic
+        under *root*) to its ``"ruff"`` and ``"basedpyright"`` diagnostic
         lists (files with no diagnostics in either are omitted), and
         ``"summary"`` with aggregate counts (``total_files``,
-        ``ruff_errors``, ``pyright_errors``, ``pyright_warnings``,
-        ``pyright_information``, ``pyright_hints``, ``total``).
+        ``ruff_errors``, ``basedpyright_errors``, ``basedpyright_warnings``,
+        ``basedpyright_information``, ``basedpyright_hints``, ``total``).
     """
     files: dict[str, _FileDiagnostics] = {}
     ruff_total = 0
@@ -280,7 +293,7 @@ def build_report(
             # absolute rather than inventing a misleading relative path.
             rel = str(fp)
         loc = _nested(d, "location")
-        files.setdefault(rel, {"ruff": [], "pyright": []})["ruff"].append(
+        files.setdefault(rel, {"ruff": [], "basedpyright": []})["ruff"].append(
             {
                 "code": _text(d, "code"),
                 "message": _text(d, "message"),
@@ -290,25 +303,25 @@ def build_report(
         )
         ruff_total += 1
     severity_counts = {"error": 0, "warning": 0, "information": 0, "hint": 0}
-    for d in pyright_diags:
+    for d in basedpyright_diags:
         fp = _text(d, "file")
         try:
             rel = str(Path(fp).resolve().relative_to(root))
         except ValueError:
             rel = str(fp)
         sev_raw = d.get("severity", "error")
-        # Pyright reports severity as a string in JSON output but as an LSP
+        # BasedPyright reports severity as a string in JSON output but as an LSP
         # integer in some versions; "hint" has no numeric code, so int-form
         # hints land in "information".
         if isinstance(sev_raw, int):
             sev = {0: "error", 1: "warning", 2: "information"}.get(sev_raw, "information")
         else:
             sev = str(sev_raw).lower()
-        # Pyright ranges are 0-based; ruff's row/column above are 1-based. The
+        # BasedPyright ranges are 0-based; ruff's row/column above are 1-based. The
         # report preserves each tool's own convention, so consumers must add 1
-        # to pyright line/col to match what an editor shows.
+        # to basedpyright line/col to match what an editor shows.
         rng = _nested(_nested(d, "range"), "start")
-        files.setdefault(rel, {"ruff": [], "pyright": []})["pyright"].append(
+        files.setdefault(rel, {"ruff": [], "basedpyright": []})["basedpyright"].append(
             {
                 "code": _text(d, "rule"),
                 "message": _text(d, "message"),
@@ -321,18 +334,18 @@ def build_report(
             severity_counts[sev] += 1
     # setdefault can leave a file with both lists empty; drop those so
     # total_files counts only files that actually have diagnostics.
-    files = {k: v for k, v in files.items() if v["ruff"] or v["pyright"]}
-    pyright_total = sum(severity_counts.values())
+    files = {k: v for k, v in files.items() if v["ruff"] or v["basedpyright"]}
+    basedpyright_total = sum(severity_counts.values())
     return {
         "files": files,
         "summary": {
             "total_files": len(files),
             "ruff_errors": ruff_total,
-            "pyright_errors": severity_counts["error"],
-            "pyright_warnings": severity_counts["warning"],
-            "pyright_information": severity_counts["information"],
-            "pyright_hints": severity_counts["hint"],
-            "total": ruff_total + pyright_total,
+            "basedpyright_errors": severity_counts["error"],
+            "basedpyright_warnings": severity_counts["warning"],
+            "basedpyright_information": severity_counts["information"],
+            "basedpyright_hints": severity_counts["hint"],
+            "total": ruff_total + basedpyright_total,
         },
     }
 
@@ -343,7 +356,7 @@ def test_no_lint_or_type_errors(
     *,
     update_baselines: bool,
 ) -> None:
-    """All configured paths must pass ruff + pyright with zero diagnostics.
+    """All configured paths must pass ruff + basedpyright with zero diagnostics.
 
     Parameters
     ----------
@@ -359,8 +372,8 @@ def test_no_lint_or_type_errors(
     config = get_config()
     root = config.root
     ruff = run_ruff(pykissembed_paths)
-    pyright = run_pyright(pykissembed_paths)
-    report = build_report(ruff, pyright, root=root)
+    basedpyright = run_basedpyright(pykissembed_paths)
+    report = build_report(ruff, basedpyright, root=root)
 
     # Persist the JSON report for `pykissembed type-review --json`
     report_path = config.baseline_path / "lint_typecheck_report.json"
@@ -373,7 +386,7 @@ def test_no_lint_or_type_errors(
         if update_baselines:
             envelope.data = {
                 "per_file": {
-                    f: len(d["ruff"]) + len(d["pyright"]) for f, d in report["files"].items()
+                    f: len(d["ruff"]) + len(d["basedpyright"]) for f, d in report["files"].items()
                 }
             }
             save_envelope(baseline_file, envelope)
@@ -383,14 +396,14 @@ def test_no_lint_or_type_errors(
         regressions: list[str] = []
         new_violations: list[str] = []
         for file_path, diags in report["files"].items():
-            count = len(diags["ruff"]) + len(diags["pyright"])
+            count = len(diags["ruff"]) + len(diags["basedpyright"])
             baseline = per_file_baseline.get(file_path, 0)
             if count > baseline:
                 detail = "\n".join(
                     f"    ruff:   {d['code']}: {d['message']}" for d in diags["ruff"]
                 )
                 detail += "\n" + "\n".join(
-                    f"    pyright: {d['code']}: {d['message']}" for d in diags["pyright"]
+                    f"    basedpyright: {d['code']}: {d['message']}" for d in diags["basedpyright"]
                 )
                 if baseline == 0:
                     new_violations.append(f"{file_path}: {count} diagnostics (new file)\n{detail}")
@@ -410,7 +423,7 @@ def test_no_lint_or_type_errors(
         lines = [
             f"Lint/type-check gate failed: {total} diagnostic(s) across {report['summary']['total_files']} file(s).",
             f"  ruff errors: {report['summary']['ruff_errors']}",
-            f"  pyright errors: {report['summary']['pyright_errors']}",
+            f"  basedpyright errors: {report['summary']['basedpyright_errors']}",
             f"Report: {report_path}",
         ]
         if regressions:

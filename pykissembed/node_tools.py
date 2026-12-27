@@ -1,7 +1,7 @@
 """Install and run the Node-based TypeScript tools pykissembed ships.
 
 ESLint (with the TSDoc, JSDoc, typescript-eslint and Stylistic plugins) and
-``tsc`` play the roles ruff and pyright play for Python. Their versions are
+``tsc`` play the roles ruff and basedpyright play for Python. Their versions are
 pinned by the lockfile in ``pykissembed/eslint/`` and installed once into the
 user cache, so the gates never depend on, nor can be weakened by, a
 consumer's own ESLint setup. The consumer only needs Node.

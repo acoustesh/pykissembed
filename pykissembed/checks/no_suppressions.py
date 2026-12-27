@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from tree_sitter import Node
 
 _EXCLUDED_DIR_NAMES = frozenset({
+    ".basedpyright",
     ".eggs",
     ".env",
     ".git",

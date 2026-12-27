@@ -13,7 +13,6 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 # Source suffixes each opt-in language adds to every gate's file discovery.
 LANGUAGE_SUFFIXES: dict[str, frozenset[str]] = {
@@ -131,7 +130,7 @@ class PyqtestConfig:
         return [self.root / p for p in self.paths]
 
 
-def _read_toml(path: Path) -> dict[str, Any]:
+def _read_toml(path: Path) -> dict[str, object]:
     """Read a TOML file and return its contents as a dict.
 
     Parameters
@@ -141,13 +140,13 @@ def _read_toml(path: Path) -> dict[str, Any]:
 
     Returns
     -------
-    dict[str, Any]
+    dict[str, object]
         Parsed TOML contents, or an empty dict if the file is missing.
     """
     if not path.exists():
         return {}
     with path.open("rb") as f:
-        return tomllib.load(f)
+        return dict[str, object](tomllib.load(f))
 
 
 def _coerce_str_list(value: object, *, key: str) -> list[str]:

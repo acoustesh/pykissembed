@@ -27,6 +27,7 @@ _COMMON_DIRS = ("src", "scripts", "lib")
 # These are either virtual environments, build artifacts, or dependency
 # caches that contain third-party code (which may include non-UTF-8 files).
 _IGNORED_DIRS = frozenset({
+    ".basedpyright",
     ".venv",
     "venv",
     ".env",

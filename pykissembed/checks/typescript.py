@@ -1,7 +1,7 @@
 """TSDoc format, lint, and type-check gates for TypeScript and JavaScript.
 
 The TypeScript counterparts of ``docstring_format`` (ruff D) and
-``lint_typecheck`` (ruff + pyright), run by the ESLint and tsc toolchain that
+``lint_typecheck`` (ruff + basedpyright), run by the ESLint and tsc toolchain that
 pykissembed ships (see :mod:`pykissembed.node_tools`). Both ratchet findings
 per file like their Python twins, with ESLint's ``--max-warnings 0``
 semantics: a warning counts as much as an error.

@@ -1029,7 +1029,7 @@ def _l2_normalize(vec: list[float]) -> list[float]:
     arr = np.asarray(vec, dtype=np.float64)
     norm = float(np.linalg.norm(arr))
     if norm > 0:
-        return (arr / norm).tolist()
+        return (arr / norm).ravel().tolist()
     return list(vec)
 
 

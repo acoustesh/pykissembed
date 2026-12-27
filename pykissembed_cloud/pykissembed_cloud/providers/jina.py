@@ -12,7 +12,7 @@ pairing lives in the pykissembed similarity gate, not here.
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from pykissembed_cloud.providers._openai_compat import OpenAICompatProvider
 
@@ -32,7 +32,10 @@ class JinaProvider(OpenAICompatProvider):
     api_key_env: ClassVar[str] = "JINA_API_KEY"
     api_key_url: ClassVar[str] = "https://jina.ai/embeddings/"
     # Single-vector proxy for the asymmetric scheme (see module docstring).
-    extra_body: ClassVar[dict[str, Any] | None] = {"task": "code2code.passage", "truncate": False}
+    extra_body: ClassVar[dict[str, object] | None] = {
+        "task": "code2code.passage",
+        "truncate": False,
+    }
 
 
 __all__ = ["JinaProvider"]

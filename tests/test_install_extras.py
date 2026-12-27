@@ -123,7 +123,7 @@ def _make_consumer_project(tmp_path: Path, find_links: Path, extra: str | None) 
         [tool.uv]
         find-links = ["{find_links}"]
 
-        [tool.pyright]
+        [tool.basedpyright]
         typeCheckingMode = "strict"
         venvPath = "."
         venv = ".venv"
@@ -200,7 +200,7 @@ def _run_typecheck_probe(project: Path, venv_python: Path) -> None:
         encoding="utf-8",
     )
     result = subprocess.run(
-        [str(venv_python), "-m", "pyright", "--outputjson", str(probe)],
+        [str(venv_python), "-m", "basedpyright", "--outputjson", str(probe)],
         cwd=project,
         capture_output=True,
         text=True,
@@ -274,7 +274,7 @@ def test_built_wheel_metadata_is_cloud_only(tmp_path: Path) -> None:
 
 @pytest.mark.slow
 def test_isolated_install_exposes_inline_types(tmp_path: Path) -> None:
-    """Strict Pyright accepts inline types from both installed distributions."""
+    """Strict BasedPyright accepts inline types from both installed distributions."""
     wheels = tmp_path / "wheels"
     _build_wheels(wheels)
     consumer = _make_consumer_project(tmp_path, wheels, "cloud")
