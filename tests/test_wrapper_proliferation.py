@@ -46,7 +46,7 @@ def _write_module(root: Path, name: str, source: str) -> Path:
         The created source file.
     """
     path = root / name
-    path.write_text(dedent(source).lstrip(), encoding="utf-8")
+    _ = path.write_text(dedent(source).lstrip(), encoding="utf-8")
     return path
 
 
@@ -67,7 +67,7 @@ def _candidates(
     source_dir = tmp_path / "src"
     source_dir.mkdir()
     for name, source in sources.items():
-        _write_module(source_dir, name, source)
+        _ = _write_module(source_dir, name, source)
     return find_wrapper_candidates(
         parse_source_files([source_dir]),
         root=tmp_path,
@@ -308,7 +308,7 @@ class TestWrapperProliferationGate:
         """A one-use wrapper fails at one and passes at zero allowed call sites."""
         source_dir = tmp_path / "src"
         source_dir.mkdir()
-        _write_module(
+        _ = _write_module(
             source_dir,
             "module.py",
             """

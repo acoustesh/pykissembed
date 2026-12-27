@@ -23,6 +23,9 @@ import numpy as np
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from pykissembed.similarity.types import FunctionInfo
+
+from pykissembed._typed_json import is_json_list, is_json_object, is_object_dict, load_json
 from pykissembed.similarity.constants import (
     CODESTRAL_AST_EMBEDDINGS_FILE,
     CODESTRAL_TEXT_EMBEDDINGS_FILE,
@@ -69,7 +72,7 @@ def _as_float_list(value: object, *, context: str) -> list[float]:
     TypeError
         If ``value`` is not a list of numeric values.
     """
-    if not isinstance(value, list):
+    if not is_json_list(value):
         msg = f"{context} must be a list[float]"
         raise TypeError(msg)
     validated: list[float] = []
@@ -231,12 +234,30 @@ def _load_compressed_embeddings(file_path: Path) -> dict[str, list[float]]:
     dict[str, list[float]]
         Mapping of hash to embedding vector; empty when *file_path*
         does not exist.
+
+    Raises
+    ------
+    AttributeError
+        If the file does not hold a JSON object.
+    TypeError
+        If a stored vector is not a string.
     """
     if not file_path.exists():
         return {}
     with file_path.open(encoding="utf-8") as f:
-        compressed = json.load(f)
-    return {h: _decompress_embedding(b64) for h, b64 in compressed.items()}
+        compressed = load_json(f.read())
+    if not is_json_object(compressed):
+        # Not a TypeError: get_refactor_priority_message_for_complexity turns
+        # one into an empty message, which would hide the corrupt file.
+        msg = f"{file_path} must contain a JSON object"
+        raise AttributeError(msg)
+    embeddings: dict[str, list[float]] = {}
+    for h, b64 in compressed.items():
+        if not isinstance(b64, str):
+            msg = f"{file_path}: {h!r} must be a base64 string"
+            raise TypeError(msg)
+        embeddings[h] = _decompress_embedding(b64)
+    return embeddings
 
 
 def _save_compressed_embeddings(embeddings: dict[str, list[float]], file_path: Path) -> None:
@@ -400,6 +421,34 @@ class ProviderEntry:
         return f"{self.name}_pca_variance_threshold"
 
 
+def get_content_hash(func: FunctionInfo, hash_field: str) -> str:
+    """Return the content hash of *func* that *hash_field* names.
+
+    Parameters
+    ----------
+    func : FunctionInfo
+        Function whose hash is read.
+    hash_field : str
+        ``"text_hash"`` or ``"hash"``, as in :attr:`ProviderEntry.hash_field`.
+
+    Returns
+    -------
+    str
+        The hash that keys *func* in an embedding cache.
+
+    Raises
+    ------
+    AttributeError
+        If *hash_field* names neither hash.
+    """
+    if hash_field == "text_hash":
+        return func.text_hash
+    if hash_field == "hash":
+        return func.hash
+    msg = f"FunctionInfo has no content hash named {hash_field!r}"
+    raise AttributeError(msg)
+
+
 def _build_combined_row(
     text_hash: str,
     ast_hash: str,
@@ -543,8 +592,8 @@ class EmbeddingRegistry:
             The ``cache_key`` identifying the combined provider among
             *providers*.
         """
-        self._providers = tuple(providers)
-        self._combined_key = combined_key
+        self._providers: tuple[ProviderEntry, ...] = tuple(providers)
+        self._combined_key: str = combined_key
         self._by_cache_key: dict[str, ProviderEntry] = {p.cache_key: p for p in providers}
 
     # -- properties ---------------------------------------------------------
@@ -962,7 +1011,7 @@ def get_valid_hashes(baselines: dict[str, object]) -> tuple[set[str], set[str], 
     text_to_ast_map: dict[str, str] = {}
 
     for entry in function_hashes.values():
-        if isinstance(entry, dict):
+        if is_object_dict(entry):
             ast_hash_obj = entry.get("hash")
             text_hash_obj = entry.get("text_hash")
             if isinstance(ast_hash_obj, str) and ast_hash_obj:
@@ -999,6 +1048,12 @@ def load_minimal_baselines() -> dict[str, object]:
         Baselines dict with default config plus ``function_hashes`` and any
         extra top-level keys from the baselines JSON file. Embedding caches
         are not loaded.
+
+    Raises
+    ------
+    TypeError
+        If the baselines file holds anything but a JSON object. An empty list
+        or string is read as an empty object.
     """
     baselines: dict[str, object] = {
         "function_hashes": {},
@@ -1008,7 +1063,12 @@ def load_minimal_baselines() -> dict[str, object]:
     baselines_path = baselines_file()
     if baselines_path.exists():
         with baselines_path.open(encoding="utf-8") as f:
-            baselines.update(json.load(f))
+            saved = load_json(f.read())
+        if is_json_object(saved):
+            baselines.update(saved)
+        elif saved not in ([], ""):
+            msg = f"{baselines_path} must contain a JSON object"
+            raise TypeError(msg)
 
     hashes_file = function_hashes_file()
     if hashes_file.exists():

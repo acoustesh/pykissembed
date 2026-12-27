@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import metadata
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,11 +18,11 @@ if TYPE_CHECKING:
 class _TestProvider:
     """Small provider implementation used to exercise the public registry."""
 
-    name = "test"
-    model_id = "test/model"
-    schema_version = "1"
-    max_tokens = 256
-    batch_size = 32
+    name: str = "test"
+    model_id: str = "test/model"
+    schema_version: str = "1"
+    max_tokens: int = 256
+    batch_size: int = 32
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """Return one deterministic vector per input text.
@@ -83,8 +84,8 @@ class TestRegistry:
         """A broken entry-point load is skipped silently."""
 
         class _BrokenEP:
-            name = "broken"
-            value = "no.such.module:thing"
+            name: str = "broken"
+            value: str = "no.such.module:thing"
 
             def load(self) -> None:
                 msg = "boom"
@@ -97,7 +98,7 @@ class TestRegistry:
             return eps
 
         monkeypatch.setattr(
-            reg_mod.metadata,
+            metadata,
             "entry_points",
             entry_points,
         )
@@ -119,8 +120,8 @@ class TestRegistry:
 
         class _EP:
             def __init__(self, name: str, value: object) -> None:
-                self.name = name
-                self.value = value
+                self.name: str = name
+                self.value: object = value
 
             def load(self) -> object:
                 return self.value
@@ -132,7 +133,7 @@ class TestRegistry:
             return [_EP("broken", _BrokenProvider), _EP("healthy", healthy)]
 
         monkeypatch.setattr(
-            reg_mod.metadata,
+            metadata,
             "entry_points",
             entry_points,
         )
@@ -156,11 +157,11 @@ class TestRegistry:
         """
 
         class _StubProvider:
-            name = "custom"
-            model_id = "stub-model"
-            schema_version = "1"
-            max_tokens = 256
-            batch_size = 32
+            name: str = "custom"
+            model_id: str = "stub-model"
+            schema_version: str = "1"
+            max_tokens: int = 256
+            batch_size: int = 32
 
             def embed(self, texts: Sequence[str]) -> list[list[float]]:
                 del texts
@@ -170,11 +171,11 @@ class TestRegistry:
                 return True
 
         class _OverrideProvider:
-            name = "custom"
-            model_id = "override-model"
-            schema_version = "2"
-            max_tokens = 512
-            batch_size = 16
+            name: str = "custom"
+            model_id: str = "override-model"
+            schema_version: str = "2"
+            max_tokens: int = 512
+            batch_size: int = 16
 
             def embed(self, texts: Sequence[str]) -> list[list[float]]:
                 del texts
@@ -185,9 +186,9 @@ class TestRegistry:
 
         class _EP:
             def __init__(self, name: str, value: object) -> None:
-                self.name = name
-                self.value = value
-                self.group = "pykissembed.providers"
+                self.name: str = name
+                self.value: object = value
+                self.group: str = "pykissembed.providers"
 
             def load(self) -> object:
                 # Return the instance directly so ``isinstance(instance, Provider)`` works
@@ -204,11 +205,11 @@ class TestRegistry:
 
         REGISTRY.clear()
         monkeypatch.setattr(
-            reg_mod.metadata,
+            metadata,
             "entry_points",
             entry_points,
         )
-        reg_mod.discover_all()
+        _ = reg_mod.discover_all()
         winner = REGISTRY.get("custom")
         assert isinstance(winner, _OverrideProvider)
         assert winner.model_id == "override-model"

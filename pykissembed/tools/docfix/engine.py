@@ -445,7 +445,9 @@ def _process_slot(state: _FileState, slot: Slot, slots: dict[int, Slot]) -> list
     # see; the original indentation is restored when the token is rendered.
     old = inspect.cleandoc(slot.value)
     partner = _partner_doc(state, slot.owner, slots)
-    extra = frozenset(documented_names(parse(partner), "Parameters")) if partner else frozenset()
+    extra: frozenset[str] = (
+        frozenset(documented_names(parse(partner), "Parameters")) if partner else frozenset()
+    )
     outcome = fix_docstring(
         old,
         _facts(state, slot.owner),

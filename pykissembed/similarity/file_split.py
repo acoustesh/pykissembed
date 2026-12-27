@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pykissembed._typed_json import is_json_list, is_json_object, is_object_dict
 from pykissembed.similarity.ast_helpers import extract_function_infos_from_file
 from pykissembed.similarity.pca import cluster_functions_kmeans_with_pca, fit_pca
 
@@ -32,7 +33,7 @@ def _as_embeddings_cache(value: object) -> dict[str, list[float]]:
     dict[str, list[float]]
         The embeddings cache.
     """
-    if not isinstance(value, dict):
+    if not is_json_object(value):
         return {}
 
     # Any single malformed entry discards the *entire* cache rather than
@@ -41,16 +42,15 @@ def _as_embeddings_cache(value: object) -> dict[str, list[float]]:
     # embeddings from two incompatible schema versions.
     validated: dict[str, list[float]] = {}
     for key, vector in value.items():
-        if not isinstance(key, str):
+        if not is_json_list(vector):
             return {}
-        if not isinstance(vector, list):
-            return {}
-        if not all(isinstance(item, int | float) for item in vector):
+        numbers = [item for item in vector if isinstance(item, int | float)]
+        if len(numbers) != len(vector):
             return {}
         # Build the coerced mapping rather than relabelling the input: JSON
         # stores a whole-number component as int, so the declared list[float]
         # would otherwise be untrue.
-        validated[key] = [float(item) for item in vector]
+        validated[key] = [float(item) for item in numbers]
 
     return validated
 
@@ -70,7 +70,7 @@ def _as_config(value: object) -> dict[str, object]:
     dict[str, object]
         The configuration object.
     """
-    if not isinstance(value, dict):
+    if not is_object_dict(value):
         return {}
     return {key: entry for key, entry in value.items() if isinstance(key, str)}
 

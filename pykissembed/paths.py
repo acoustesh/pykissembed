@@ -208,9 +208,11 @@ def warn_non_utf8(file_path: Path, exc: Exception) -> None:
         ``OSError``).
     """
     warnings.warn(
-        f"pykissembed: skipping {file_path} — not valid UTF-8 "
-        f"({type(exc).__name__}: {exc}). "
-        "Non-UTF-8 Python files may be malicious; investigate if unexpected.",
+        (
+            f"pykissembed: skipping {file_path} — not valid UTF-8 "
+            f"({type(exc).__name__}: {exc}). "
+            "Non-UTF-8 Python files may be malicious; investigate if unexpected."
+        ),
         UserWarning,
         stacklevel=2,
     )

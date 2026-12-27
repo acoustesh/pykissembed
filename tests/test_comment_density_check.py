@@ -21,8 +21,10 @@ def test_consumer_tests_directory_is_excluded(
     """A root-wide consumer scan does not score the consumer's tests."""
     (tmp_path / "src").mkdir()
     _ = (tmp_path / "src" / "module.py").write_text(
-        "# Explain the related module-level settings.\n"
-        "SETTING_A = 1\nSETTING_B = 2\nSETTING_C = 3\nSETTING_D = 4\n",
+        (
+            "# Explain the related module-level settings.\n"
+            "SETTING_A = 1\nSETTING_B = 2\nSETTING_C = 3\nSETTING_D = 4\n"
+        ),
         encoding="utf-8",
     )
     (tmp_path / "tests").mkdir()
@@ -52,13 +54,15 @@ def test_docstrings_and_blank_lines_are_not_counted_as_code(
     """Docstrings and blank lines do not dilute a file's comment density."""
     assignments = "".join(f"SETTING_{index} = {index}\n" for index in range(17))
     _ = (tmp_path / "module.py").write_text(
-        f"{padding}"
-        '"""Module.\n\nDetails.\n\nMore.\n"""\n'
-        "# Explain the related module-level settings.\n"
-        f"{assignments}"
-        f"{padding}"
-        "class Holder:\n"
-        '    """One line."""\n',
+        (
+            f"{padding}"
+            '"""Module.\n\nDetails.\n\nMore.\n"""\n'
+            "# Explain the related module-level settings.\n"
+            f"{assignments}"
+            f"{padding}"
+            "class Holder:\n"
+            '    """One line."""\n'
+        ),
         encoding="utf-8",
     )
     config = PyqtestConfig(paths=["."], root=tmp_path)

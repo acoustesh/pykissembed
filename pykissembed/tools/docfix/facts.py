@@ -13,6 +13,7 @@ import builtins
 from dataclasses import dataclass, field
 from itertools import starmap
 
+from pykissembed._typed_json import is_json_list
 from pykissembed.wrapper_analysis import decorator_name
 
 type DefNode = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -285,12 +286,13 @@ def _nested_statements(statement: ast.stmt) -> list[ast.stmt]:
     blocks: list[object] = [
         getattr(statement, name, None) for name in ("body", "orelse", "finalbody")
     ]
-    blocks.extend(case.body for case in getattr(statement, "cases", []))
+    if isinstance(statement, ast.Match):
+        blocks.extend(case.body for case in statement.cases)
     # An ast.IfExp also has a "body", but it is an expression, not statements.
     return [
         item
         for block in blocks
-        if isinstance(block, list)
+        if is_json_list(block)
         for item in block
         if isinstance(item, ast.stmt)
     ]

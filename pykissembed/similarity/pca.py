@@ -27,6 +27,9 @@ type PCACacheEntry = tuple[PCAModel | None, int, bool]
 
 _MIN_EMBEDDINGS_FOR_PCA = 10
 
+# The same tuple as ``ndarray.shape``, whose lengths NumPy annotates as Any.
+_shape: Callable[[npt.NDArray[np.floating]], tuple[int, ...]] = np.shape
+
 
 @runtime_checkable
 class _CupyArray(Protocol):
@@ -207,7 +210,7 @@ def _explained_variance_ratio(model: object, *, name: str) -> object:
     TypeError
         If the attribute is absent, which means the model was never fitted.
     """
-    ratio = getattr(model, "explained_variance_ratio_", None)
+    ratio: object = getattr(model, "explained_variance_ratio_", None)
     if ratio is None:
         msg = f"{name} has no explained_variance_ratio_; was fit() called?"
         raise TypeError(msg)
@@ -301,7 +304,7 @@ def _to_numpy_from_cupy(value: object, *, name: str) -> npt.NDArray[np.floating]
     TypeError
         If *value* does not expose a callable ``.get()`` method.
     """
-    get_fn = getattr(value, "get", None)
+    get_fn: object = getattr(value, "get", None)
     if get_fn is None or not callable(get_fn):
         msg = f"{name} must expose a callable .get() method"
         raise TypeError(msg)
@@ -390,14 +393,16 @@ class _CupyPCA:
         x : npt.NDArray[np.float32]
             Samples-by-features embedding matrix.
         """
-        self._cp = cp
-        self.mean_ = x.mean(axis=0)
+        self._cp: _CupyModule = cp
+        self.mean_: npt.NDArray[np.float32] = x.mean(axis=0)
         # ponytail: the SVD also builds U (samples x k), as large as x for tall
         # inputs; use a covariance eigh there if GPU memory becomes the limit.
         _, singular, vh = cp.linalg.svd(cp.asarray(x - self.mean_), full_matrices=False)
-        self._components_t = vh.transpose()
-        variance = np.square(_to_numpy_from_cupy(singular, name="singular values"))
-        self.explained_variance_ratio_ = variance / variance.sum()
+        self._components_t: _CupyArray = vh.transpose()
+        variance: npt.NDArray[np.floating] = np.square(
+            _to_numpy_from_cupy(singular, name="singular values")
+        )
+        self.explained_variance_ratio_: npt.NDArray[np.floating] = variance / variance.sum()
 
     def transform(self, x: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Project *x* onto the fitted components.
@@ -438,20 +443,22 @@ class _GramPCA:
         centered = x.astype(np.float64)
         mean = centered.mean(axis=0)
         centered -= mean
-        self.mean_ = mean.astype(np.float32)
+        self.mean_: npt.NDArray[np.float32] = mean.astype(np.float32)
         eigenvalues, vectors = np.linalg.eigh(centered @ centered.T)
         # eigh sorts ascending, PCA descending; rounding can push a zero
         # eigenvalue slightly below zero.
-        variance = np.maximum(eigenvalues[::-1], 0.0)
+        variance: npt.NDArray[np.float64] = np.maximum(eigenvalues[::-1], 0.0)
         # Centering always leaves at least one direction without variance.
         # Its eigenvalue is rounding noise, so project it to zero instead of
         # dividing by it.
-        cutoff = variance[0] * max(x.shape) * np.finfo(np.float64).eps
+        cutoff = variance.item(0) * max(_shape(x)) * np.finfo(np.float64).eps
         kept = variance > cutoff
         scale = np.zeros_like(variance)
         scale[kept] = 1.0 / np.sqrt(variance[kept])
-        self._components_t = (centered.T @ (vectors[:, ::-1] * scale)).astype(np.float32)
-        self.explained_variance_ratio_ = variance / variance.sum()
+        self._components_t: npt.NDArray[np.float32] = (
+            centered.T @ (vectors[:, ::-1] * scale)
+        ).astype(np.float32)
+        self.explained_variance_ratio_: npt.NDArray[np.float64] = variance / variance.sum()
 
     def transform(self, x: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Project *x* onto the fitted components.
@@ -528,7 +535,7 @@ def fit_pca(
     cp = _load_gpu_backend()
     is_gpu = cp is not None
     all_embeddings = np.array(list(embeddings_cache.values()), dtype=np.float32)
-    n_samples, n_features = all_embeddings.shape
+    n_samples, n_features = _shape(all_embeddings)
     max_components = min(n_samples, n_features)
 
     raw_model: object
@@ -596,10 +603,10 @@ def transform_embeddings_with_pca(
     if not is_gpu and platform.system() != "Darwin":
         warnings.warn(
             "\n" + "=" * 60 + "\n"
-            "⚠️  WARNING: Using CPU for PCA transform!\n"
-            "    GPU (CuPy) is strongly recommended for performance.\n"
-            "    CuPy is missing or found no usable CUDA device.\n"
-            '    Install: uv add "pykissembed[gpu]"\n' + "=" * 60,
+            + "⚠️  WARNING: Using CPU for PCA transform!\n"
+            + "    GPU (CuPy) is strongly recommended for performance.\n"
+            + "    CuPy is missing or found no usable CUDA device.\n"
+            + '    Install: uv add "pykissembed[gpu]"\n' + "=" * 60,
             stacklevel=2,
         )
 
@@ -623,7 +630,7 @@ def transform_embeddings_with_pca(
 
     # Assign back
     for idx, emb_idx in enumerate(indices):
-        functions[emb_idx].embedding = reduced[idx].tolist()
+        functions[emb_idx].embedding = reduced[idx, :].tolist()
 
 
 @runtime_checkable
@@ -764,8 +771,8 @@ def cluster_functions_kmeans_with_pca(
     labels = np.asarray(labels_obj, dtype=np.int64)
 
     clusters: list[list[FunctionInfo]] = [[] for _ in range(n_clusters)]
-    for func, label in zip(valid_functions, labels, strict=True):
-        clusters[int(label)].append(func)
+    for func, label in zip(valid_functions, map(int, labels), strict=True):
+        clusters[label].append(func)
 
     for cluster in clusters:
         cluster.sort(key=lambda f: f.start_line)

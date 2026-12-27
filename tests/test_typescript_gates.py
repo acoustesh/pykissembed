@@ -10,9 +10,10 @@ from pathlib import Path
 import pytest
 
 from pykissembed import node_tools
+from pykissembed._typed_json import is_json_object, load_json
 from pykissembed.checks import typescript
 from pykissembed.config import PyqtestConfig
-from pykissembed.node_tools import Diagnostic, ToolchainError
+from pykissembed.node_tools import Diagnostic, ToolchainError, _position
 
 
 class TestParseTscOutput:
@@ -70,19 +71,37 @@ class TestRunEslint:
     @staticmethod
     def test_missing_node_fails_with_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
         """No ``node`` on PATH is an actionable error."""
-        monkeypatch.setattr(node_tools.shutil, "which", lambda _name: None)
+
+        def which(_name: str) -> None:
+            return None
+
+        monkeypatch.setattr(shutil, "which", which)
         with pytest.raises(ToolchainError, match=r"Node\.js"):
             _ = node_tools.run_eslint("tsdoc", [Path("a.ts")], root=Path(), rules={})
 
     @staticmethod
     def test_unparsable_output_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A crash that prints no findings must not read as zero findings."""
-        monkeypatch.setattr(node_tools, "toolchain_dir", lambda: tmp_path)
-        monkeypatch.setattr(node_tools.shutil, "which", lambda name: name)
         crashed = subprocess.CompletedProcess(args=[], returncode=2, stdout="", stderr="Oops")
-        monkeypatch.setattr(node_tools.subprocess, "run", lambda *_a, **_k: crashed)
+
+        def which(name: str) -> str:
+            return name
+
+        def run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            return crashed
+
+        monkeypatch.setattr(node_tools, "toolchain_dir", lambda: tmp_path)
+        monkeypatch.setattr(shutil, "which", which)
+        monkeypatch.setattr(subprocess, "run", run)
         with pytest.raises(ToolchainError, match="Oops"):
             _ = node_tools.run_eslint("lint", [Path("a.ts")], root=tmp_path, rules={})
+
+    @staticmethod
+    def test_finding_without_a_position_is_an_error() -> None:
+        """A line number must be one; ``null`` is not read as line 0."""
+        assert _position(3) == 3
+        with pytest.raises(TypeError, match="None as a line or column number"):
+            _ = _position(None)
 
 
 def _project(
@@ -96,8 +115,12 @@ def _project(
     src.mkdir()
     _ = (src / "a.ts").write_text("export function f() {}\n", encoding="utf-8")
     config = PyqtestConfig(paths=["src"], languages=list(languages), root=tmp_path)
+
+    def run_eslint(*_args: object, **_kwargs: object) -> list[Diagnostic]:
+        return list(findings)
+
     monkeypatch.setattr(typescript, "get_config", lambda: config)
-    monkeypatch.setattr(typescript, "run_eslint", lambda *_a, **_k: list(findings))
+    monkeypatch.setattr(typescript, "run_eslint", run_eslint)
     return src
 
 
@@ -126,7 +149,7 @@ class TestTolerance:
         src = _project(tmp_path, monkeypatch, [_FINDING])
         with pytest.raises(pytest.fail.Exception, match=r"TSDoc format: 1 violation"):
             typescript.test_tsdoc_format([src], update_baselines=False)
-        report = json.loads(
+        report = load_json(
             (tmp_path / "tests" / "baselines" / "tsdoc_format_report.json").read_text()
         )
         assert report == {"src/a.ts": [str(_FINDING)]}
@@ -140,8 +163,9 @@ class TestTolerance:
         _write_limits(tmp_path, {"tolerance": {"src/b.ts": 7}})
         with pytest.raises(pytest.skip.Exception):
             typescript.test_tsdoc_format([src], update_baselines=True)
-        data = json.loads(_baseline(tmp_path).read_text())["data"]
-        assert data == {"per_file": {"src/a.ts": 2}, "tolerance": {"src/b.ts": 7}}
+        envelope = load_json(_baseline(tmp_path).read_text())
+        assert is_json_object(envelope)
+        assert envelope["data"] == {"per_file": {"src/a.ts": 2}, "tolerance": {"src/b.ts": 7}}
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -190,9 +214,11 @@ class TestShippedToolchain:
         """An undocumented export and a non-TSDoc ``@param`` are both findings."""
         source = tmp_path / "a.ts"
         _ = source.write_text(
-            "export function bare(x: number) { return x; }\n\n"
-            "/**\n * Doubles.\n * @param x the value\n * @returns twice x\n */\n"
-            "export function twice(x: number) { return 2 * x; }\n",
+            (
+                "export function bare(x: number) { return x; }\n\n"
+                "/**\n * Doubles.\n * @param x the value\n * @returns twice x\n */\n"
+                "export function twice(x: number) { return 2 * x; }\n"
+            ),
             encoding="utf-8",
         )
         found = node_tools.run_eslint("tsdoc", [source], root=tmp_path, rules={})

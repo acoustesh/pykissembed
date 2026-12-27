@@ -227,9 +227,8 @@ runtime-evaluated-decorators = ["typer.Typer.callback", "typer.Typer.command"]
 "tests/test_install_extras.py" = ["subprocess-without-shell-equals-true"]
 "tests/test_plugin_collection.py" = ["subprocess-without-shell-equals-true"]
 
-# Findings that predate the switch from pyright are in .basedpyright/baseline.json;
-# anything new fails. "all" already makes Any, unknown types and missing
-# annotations errors, so no rule needs setting here.
+# There is no baseline: every finding fails. "all" already makes Any, unknown
+# types and missing annotations errors, so no rule needs turning on here.
 [tool.basedpyright]
 include = ["pykissembed", "tests"]
 exclude = [
@@ -244,6 +243,11 @@ enableTypeIgnoreComments = false
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
+# Tests may use private names, as Ruff's import-private-name setting also allows.
+# With tests/ as their root, they import helper modules the way pytest does.
+executionEnvironments = [
+    { root = "tests", extraPaths = ["."], reportPrivateUsage = false },
+]
 
 # tests/fixtures/sample_repo is a self-contained sample project (own pyproject,
 # src/example_pkg); its imports can never resolve against this venv.

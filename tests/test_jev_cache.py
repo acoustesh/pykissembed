@@ -30,7 +30,7 @@ class _Response:
     """Minimal Decisions response with a configurable decoded body."""
 
     def __init__(self, payload: object) -> None:
-        self.payload = payload
+        self.payload: object = payload
 
     def json(self) -> object:
         """Return the canned response body.
@@ -192,7 +192,7 @@ def _row_count(conn: sqlite3.Connection) -> int:
     int
         Number of cache rows.
     """
-    row = conn.execute("SELECT count(*) FROM jev_responses").fetchone()
+    row: tuple[int] | None = next(conn.execute("SELECT count(*) FROM jev_responses"), None)
     assert row is not None
     return int(row[0])
 
@@ -601,12 +601,12 @@ def test_no_key_grades_cached_failure_and_skips_uncached_symbol(
     _ = module.write_text("def cached():\n    return 1\n", encoding="utf-8")
     config = PyqtestConfig(paths=["src"], root=tmp_path)
     state = jev._extract_symbol_states(src, root=tmp_path)[0]  # ruff:ignore[private-member-access]
+
+    def post(*_args: object, **_kwargs: object) -> _Response:
+        return _Response({"answers": {"comment_score": {"score": 1}}})
+
     with closing(jev.open_cache(config)) as conn:
-        monkeypatch.setattr(
-            requests,
-            "post",
-            lambda *_a, **_k: _Response({"answers": {"comment_score": {"score": 1}}}),
-        )
+        monkeypatch.setattr(requests, "post", post)
         assert (
             jev.ask_jev(
                 state,

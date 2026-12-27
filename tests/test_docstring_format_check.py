@@ -73,9 +73,25 @@ def _patch(
         The argv list each call appends to.
     """
     calls: list[list[str]] = []
-    monkeypatch.setattr(docstring_format.shutil, "which", lambda _name: "ruff")
+
+    def which(_name: str) -> str:
+        """Pretend that ruff is on the ``PATH``.
+
+        Parameters
+        ----------
+        _name : str
+            Ignored executable name.
+
+        Returns
+        -------
+        str
+            Always ``"ruff"``.
+        """
+        return "ruff"
+
+    monkeypatch.setattr(shutil, "which", which)
     monkeypatch.setattr(docstring_format, "include_notebooks", lambda: True)
-    monkeypatch.setattr(docstring_format.subprocess, "run", _fake_run(calls, replies))
+    monkeypatch.setattr(subprocess, "run", _fake_run(calls, replies))
     return calls
 
 

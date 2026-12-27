@@ -11,6 +11,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 from pykissembed import lang_ts
+from pykissembed._typed_json import is_json_list
 from pykissembed.config import get_config
 from pykissembed.paths import iter_source_files, resolve_paths
 
@@ -124,7 +125,7 @@ def _cc_complexities_from_source(source_code: str) -> list[tuple[str, int, int]]
         raise TypeError(msg)
 
     blocks_raw = cc_visit_obj(source_code)
-    if not isinstance(blocks_raw, list):
+    if not is_json_list(blocks_raw):
         msg = "radon cc_visit must return a list"
         raise TypeError(msg)
 
@@ -178,7 +179,7 @@ def _get_complexities(
         # Invalid user source degrades to no cognitive-complexity data.
         return []
     functions = getattr(result, "functions", None)
-    if not isinstance(functions, list):
+    if not is_json_list(functions):
         msg = "complexipy result.functions must be a list"
         raise TypeError(msg)
     values: list[tuple[str, int, int]] = []

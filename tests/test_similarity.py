@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import ast
 import importlib
+import math
 from pathlib import Path
 from textwrap import dedent
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -71,11 +73,60 @@ from pykissembed.similarity.storage import (
     REGISTRY,
     HashType,
     ProviderEntry,
+    get_content_hash,
     get_valid_hashes,
     merge_embedding_caches,
     save_baselines,
 )
 from pykissembed.similarity.types import FlaggedEdge, FunctionInfo
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+def _stub[T](result: T) -> Callable[..., T]:
+    """Build a stand-in that ignores its arguments and returns *result*.
+
+    Returns
+    -------
+    Callable[..., T]
+        A function that accepts any call.
+    """
+
+    def stub(*_args: object, **_kwargs: object) -> T:
+        return result
+
+    return stub
+
+
+def _positional_stub[T](result: T) -> Callable[..., T]:
+    """Build a stand-in that returns *result* and rejects keyword arguments.
+
+    Returns
+    -------
+    Callable[..., T]
+        A function that accepts any positional call.
+    """
+
+    def stub(*_args: object) -> T:
+        return result
+
+    return stub
+
+
+def _scan_stub(function: FunctionInfo) -> Callable[..., list[FunctionInfo]]:
+    """Build an ``extract_all_function_infos`` stand-in that finds only *function*.
+
+    Returns
+    -------
+    Callable[..., list[FunctionInfo]]
+        A function that, like the real one, accepts keyword arguments only.
+    """
+
+    def scan(**_kwargs: object) -> list[FunctionInfo]:
+        return [function]
+
+    return scan
 
 
 class TestComputeContentHash:
@@ -150,7 +201,7 @@ class TestSimilarityProximityExclusions:
     def test_class_function_proximity_ignores_blank_and_comment_lines(tmp_path: Path) -> None:
         """A nearby class/function pair is excluded using executable-line distance."""
         source_file = tmp_path / "nearby.py"
-        source_file.write_text(
+        _ = source_file.write_text(
             "class TestCase:\n    pass\n\n# separating comment\ndef test_case():\n    pass\n",
             encoding="utf-8",
         )
@@ -292,7 +343,7 @@ class TestExtractFunctionInfosFromFile:
     def test_extracts_functions(tmp_path: Path) -> None:
         """Functions are extracted from a Python file."""
         f = tmp_path / "example.py"
-        f.write_text(
+        _ = f.write_text(
             dedent(
                 '''
                 def foo(x):
@@ -315,7 +366,7 @@ class TestExtractFunctionInfosFromFile:
     def test_skips_init(tmp_path: Path) -> None:
         """__init__ methods are skipped."""
         f = tmp_path / "example.py"
-        f.write_text(
+        _ = f.write_text(
             dedent(
                 '''
                 class MyClass:
@@ -338,28 +389,32 @@ class TestExtractFunctionInfosFromFile:
     def test_min_loc_filter(tmp_path: Path) -> None:
         """Functions below min_loc are excluded."""
         f = tmp_path / "example.py"
-        f.write_text(
-            "def tiny():\n"
-            '    """Tiny."""\n'
-            "    return 1\n"
-            "\n"
-            "def big():\n"
-            '    """Big function.\n'
-            "\n"
-            "    Parameters\n"
-            "    ----------\n"
-            "    None.\n"
-            "\n"
-            "    Returns\n"
-            "    -------\n"
-            "    int\n"
-            "        A number.\n"
-            "\n"
-            '    """\n'
-            "    x = 1\n"
-            "    y = 2\n"
-            "    z = 3\n"
-            "    return x + y + z\n",
+        _ = f.write_text(
+            dedent(
+                '''\
+                def tiny():
+                    """Tiny."""
+                    return 1
+
+                def big():
+                    """Big function.
+
+                    Parameters
+                    ----------
+                    None.
+
+                    Returns
+                    -------
+                    int
+                        A number.
+
+                    """
+                    x = 1
+                    y = 2
+                    z = 3
+                    return x + y + z
+                ''',
+            ),
             encoding="utf-8",
         )
         funcs = extract_function_infos_from_file(f, min_loc=5)
@@ -371,7 +426,7 @@ class TestExtractFunctionInfosFromFile:
     def test_function_info_fields(tmp_path: Path) -> None:
         """FunctionInfo has all expected fields populated."""
         f = tmp_path / "example.py"
-        f.write_text(
+        _ = f.write_text(
             dedent(
                 '''
                 def my_func(x):
@@ -417,12 +472,12 @@ class TestExtractFunctionInfosFromFile:
         external = tmp_path / "external"
         project.mkdir()
         external.mkdir()
-        (project / "pyproject.toml").write_text(
+        _ = (project / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["src"]\n',
             encoding="utf-8",
         )
         (project / "src").mkdir()
-        (external / "module.py").write_text("def external():\n    return 1\n", encoding="utf-8")
+        _ = (external / "module.py").write_text("def external():\n    return 1\n", encoding="utf-8")
         monkeypatch.chdir(project)
 
         functions = extract_function_infos_from_directories([external], min_loc=1)
@@ -438,11 +493,11 @@ class TestExtractFunctionInfosFromFile:
         """Scan-root choice cannot change cache identity or duplicate egress."""
         package = tmp_path / "pkg"
         package.mkdir()
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["pkg"]\n',
             encoding="utf-8",
         )
-        (package / "module.py").write_text("def target():\n    return 1\n", encoding="utf-8")
+        _ = (package / "module.py").write_text("def target():\n    return 1\n", encoding="utf-8")
         monkeypatch.chdir(tmp_path)
 
         from_child = extract_function_infos_from_directories([package], min_loc=1)
@@ -500,7 +555,7 @@ class TestComputeCombinedEmbedding:
         """Combined embedding is L2-normalized."""
         inputs = [[3.0, 0.0], [4.0, 0.0]] + [[0.0, 0.0] for _ in range(12)]
         combined = compute_combined_embedding(*inputs)
-        norm = sum(c**2 for c in combined) ** 0.5
+        norm = math.sqrt(sum(c**2 for c in combined))
         assert norm == pytest.approx(1.0)
 
     @staticmethod
@@ -510,9 +565,22 @@ class TestComputeCombinedEmbedding:
         combined = compute_combined_embedding(*inputs)
         # Whole vector is L2-normalized: only the last four entries are non-zero,
         # with magnitude sqrt(9+16+36+64) = sqrt(125).
-        norm = 125.0**0.5
+        norm = math.sqrt(125.0)
         expected = [0.0] * 10 + [3.0 / norm, 4.0 / norm, 6.0 / norm, 8.0 / norm]
         assert combined == pytest.approx(expected)
+
+
+class TestGetContentHash:
+    """Tests for ``get_content_hash``."""
+
+    @staticmethod
+    def test_reads_the_named_hash() -> None:
+        """Each field gives its own hash, and an unknown one is an error."""
+        func = FunctionInfo("f", "m.py", 1, 1, 1, "ast-hash", "", text_hash="text-hash")
+        assert get_content_hash(func, "hash") == "ast-hash"
+        assert get_content_hash(func, "text_hash") == "text-hash"
+        with pytest.raises(AttributeError, match="no content hash named 'name'"):
+            _ = get_content_hash(func, "name")
 
 
 class TestGetValidHashes:
@@ -559,7 +627,7 @@ class TestGetValidHashes:
             },
         }
         with pytest.raises(TypeError):
-            get_valid_hashes(baselines)
+            _ = get_valid_hashes(baselines)
 
 
 class TestProviderEntry:
@@ -650,18 +718,22 @@ class TestComplexityMapScopes:
         """An explicit directory performs exactly one shallow scan."""
         calls: list[tuple[Path, str, bool]] = []
         expected = ({"function": 1}, {"function": 2})
+
+        def fake_scan(
+            directory: Path,
+            prefix: str = "",
+            *,
+            recursive: bool = False,
+        ) -> tuple[dict[str, int], dict[str, int]]:
+            calls.append((directory, prefix, recursive))
+            return expected
+
         monkeypatch.setattr(
             similarity_complexity,
             "resolve_paths",
             lambda: pytest.fail("explicit scan resolved configured paths"),
         )
-        monkeypatch.setattr(
-            similarity_complexity,
-            "_scan_complexity_directory",
-            lambda directory, prefix="", recursive=False: (
-                calls.append((directory, prefix, recursive)) or expected
-            ),
-        )
+        monkeypatch.setattr(similarity_complexity, "_scan_complexity_directory", fake_scan)
 
         assert similarity_complexity.load_complexity_maps(tmp_path) == expected
         assert calls == [(tmp_path, "", False)]
@@ -675,12 +747,16 @@ class TestComplexityMapScopes:
         first = tmp_path / "first"
         second = tmp_path / "second"
         calls: list[Path] = []
+
+        def fake_scan(
+            directory: Path,
+            **_kwargs: object,
+        ) -> tuple[dict[str, int], dict[str, int]]:
+            calls.append(directory)
+            return {}, {}
+
         monkeypatch.setattr(similarity_complexity, "resolve_paths", lambda: [first, second])
-        monkeypatch.setattr(
-            similarity_complexity,
-            "_scan_complexity_directory",
-            lambda directory, **_kwargs: calls.append(directory) or ({}, {}),
-        )
+        monkeypatch.setattr(similarity_complexity, "_scan_complexity_directory", fake_scan)
 
         assert similarity_complexity.load_complexity_maps() == ({}, {})
         assert calls == [first]
@@ -701,13 +777,16 @@ class TestSaveBaselines:
         }
         writes: list[dict[str, object]] = []
 
+        def fake_write(data: dict[str, object], *_args: object, **_kwargs: object) -> None:
+            writes.append(data)
+
         monkeypatch.setattr(
             "pykissembed.similarity.storage._atomic_json_write",
-            lambda data, *_args, **_kwargs: writes.append(data),
+            fake_write,
         )
         monkeypatch.setattr(
             "pykissembed.similarity.storage._save_compressed_embeddings",
-            lambda *_args, **_kwargs: None,
+            _stub(None),
         )
 
         save_baselines(baselines)
@@ -788,7 +867,7 @@ class TestJinaCombinedMembers:
         assert len(qp) == len(pq) == 4
         assert sum(c**2 for c in qp) ** 0.5 == pytest.approx(1.0)
         assert sum(c**2 for c in pq) ** 0.5 == pytest.approx(1.0)
-        inv = 1.0 / 2.0**0.5
+        inv = 1.0 / math.sqrt(2.0)
         assert qp == pytest.approx([inv, 0.0, 0.0, inv])
         assert pq == pytest.approx([0.0, inv, inv, 0.0])
 
@@ -815,7 +894,7 @@ class TestBuildSymmetrizedMatrix:
         assert matrix[1, 1] == pytest.approx(0.0)
         # cos(Qa,Pb)=0, cos(Qb,Pa)=1 -> 0.5
         assert matrix[0, 1] == pytest.approx(0.5)
-        assert matrix[1, 0] == pytest.approx(matrix[0, 1])
+        assert matrix[1, 0] == pytest.approx(matrix.item(0, 1))
 
     @staticmethod
     def test_missing_vectors_contribute_zero() -> None:
@@ -913,7 +992,7 @@ class TestPopulateCombined:
     def test_records_function_hashes_for_live_functions() -> None:
         """The live functions' hash pairs are recorded so save_baselines persists them."""
         baselines = _complete_member_baselines("text1", "ast1")
-        _populate_combined(baselines, [_combined_member_func("text1", "ast1")])
+        _ = _populate_combined(baselines, [_combined_member_func("text1", "ast1")])
         assert baselines["function_hashes"] == {
             "f.py:f:1": {"hash": "ast1", "text_hash": "text1"},
         }
@@ -928,7 +1007,7 @@ class TestPopulateCombined:
         ]
 
         with pytest.raises(pytest.skip.Exception, match="every member cache"):
-            _populate_combined(baselines, functions)
+            _ = _populate_combined(baselines, functions)
 
     @staticmethod
     def test_partial_rebuild_preserves_unrelated_combined_vectors() -> None:
@@ -959,7 +1038,7 @@ class TestPopulateCombined:
         }
         baselines[REGISTRY.combined.cache_key] = {"text-old": [0.0, 1.0]}
 
-        _populate_combined_scoped(
+        _ = _populate_combined_scoped(
             baselines,
             [_combined_member_func("text1", "ast1")],
             replace_text_hashes={"text-old", "text1"},
@@ -993,21 +1072,20 @@ class TestPopulateEmbeddingsCommand:
         )
         monkeypatch.setattr(
             "pykissembed.similarity.populate_embeddings.extract_all_function_infos",
-            lambda **_kwargs: [function],
+            _scan_stub(function),
         )
 
         def fail_save(_baselines: dict[str, object]) -> None:
             pytest.fail("cached-only inspection must not write")
 
+        def fail_fetch(*_args: object) -> int:
+            pytest.fail("cached-only inspection reached a provider")
+
         monkeypatch.setattr(
             "pykissembed.similarity.populate_embeddings.save_baselines",
             fail_save,
         )
-        monkeypatch.setitem(
-            _PROVIDER_MAP,
-            "openai-text",
-            lambda *_args: pytest.fail("cached-only inspection reached a provider"),
-        )
+        monkeypatch.setitem(_PROVIDER_MAP, "openai-text", fail_fetch)
 
         populate_provider_embeddings("openai-text", cached_only=True)
 
@@ -1020,21 +1098,26 @@ class TestPopulateEmbeddingsCommand:
     ) -> None:
         """A missing provider credential is an actionable command failure."""
         function = _combined_member_func("text1", "ast1")
+        baselines: dict[str, object] = {"function_hashes": {}, "openai_text_embeddings": {}}
+
+        def fail_save(_baselines: dict[str, object]) -> None:
+            pytest.fail("failed population must not write")
+
         monkeypatch.setattr(
             "pykissembed.similarity.populate_embeddings.load_baselines",
-            lambda: {"function_hashes": {}, "openai_text_embeddings": {}},
+            lambda: baselines,
         )
         monkeypatch.setattr(
             "pykissembed.similarity.populate_embeddings.extract_all_function_infos",
-            lambda **_kwargs: [function],
+            _scan_stub(function),
         )
         monkeypatch.setattr(
             "pykissembed.similarity.populate_embeddings.load_api_key_from_env",
-            lambda *_args, **_kwargs: None,
+            _stub(None),
         )
         monkeypatch.setattr(
             "pykissembed.similarity.populate_embeddings.save_baselines",
-            lambda _baselines: pytest.fail("failed population must not write"),
+            fail_save,
         )
 
         with pytest.raises(PopulationError, match="OPENAI_API_KEY"):
@@ -1050,14 +1133,14 @@ class TestPopulateEmbeddingsCommand:
         other.mkdir()
 
         with pytest.raises(PopulationError, match="existing directories"):
-            _resolve_scan_directories([tmp_path / "missing"])
+            _ = _resolve_scan_directories([tmp_path / "missing"])
 
         source_file = parent / "module.py"
-        source_file.write_text("def f():\n    return 1\n", encoding="utf-8")
+        _ = source_file.write_text("def f():\n    return 1\n", encoding="utf-8")
         with pytest.raises(PopulationError, match=r"module\.py"):
-            _resolve_scan_directories([parent, source_file])
+            _ = _resolve_scan_directories([parent, source_file])
         with pytest.raises(PopulationError, match="missing-child"):
-            _resolve_scan_directories([parent, parent / "missing-child"])
+            _ = _resolve_scan_directories([parent, parent / "missing-child"])
 
         assert _resolve_scan_directories([child, parent, other, child]) == [parent, other]
 
@@ -1071,11 +1154,11 @@ class TestPopulateEmbeddingsCommand:
         other = tmp_path / "other"
         source.mkdir()
         other.mkdir()
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["src"]\n',
             encoding="utf-8",
         )
-        (source / "module.py").write_text("def current():\n    return 1\n", encoding="utf-8")
+        _ = (source / "module.py").write_text("def current():\n    return 1\n", encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         functions = extract_function_infos_from_directories([source], min_loc=1)
         current_key = "src/module.py:current:1"
@@ -1091,7 +1174,7 @@ class TestPopulateEmbeddingsCommand:
         _synchronize_scanned_function_hashes(baselines, functions, [source])
 
         hashes = baselines["function_hashes"]
-        assert isinstance(hashes, dict)
+        assert is_str_object_dict(hashes)
         assert set(hashes) == {current_key, "other/keep.py:keep:1"}
         assert hashes[current_key] == {
             "hash": functions[0].hash,
@@ -1106,7 +1189,7 @@ class TestPopulateEmbeddingsCommand:
         """A duplicate text hash remains protected while an unscanned function uses it."""
         source = tmp_path / "src"
         source.mkdir()
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["src"]\n',
             encoding="utf-8",
         )
@@ -1127,16 +1210,20 @@ class TestPopulateEmbeddingsCommand:
     ) -> None:
         """`all` cannot report success when no incomplete cache can advance."""
         module = importlib.import_module("pykissembed.similarity.populate_embeddings")
-        monkeypatch.setattr(
-            module,
-            "_attempt_network_provider",
-            lambda provider, _baselines, _functions: (0, f"{provider}: credential unavailable"),
-        )
-        monkeypatch.setattr(module, "_combined_member_gaps", lambda *_args: {"openai-text": 1})
-        monkeypatch.setattr(module, "_missing_for_provider", lambda *_args: 1)
+
+        def attempt(
+            provider: str,
+            _baselines: dict[str, object],
+            _functions: list[FunctionInfo],
+        ) -> tuple[int, str | None]:
+            return 0, f"{provider}: credential unavailable"
+
+        monkeypatch.setattr(module, "_attempt_network_provider", attempt)
+        monkeypatch.setattr(module, "_combined_member_gaps", _positional_stub({"openai-text": 1}))
+        monkeypatch.setattr(module, "_missing_for_provider", _positional_stub(1))
 
         with pytest.raises(PopulationError, match="No requested cache work"):
-            _populate_all({}, [_combined_member_func("text", "ast")])
+            _ = _populate_all({}, [_combined_member_func("text", "ast")])
 
     @staticmethod
     def test_all_keeps_successful_provider_work_when_other_routes_fail(
@@ -1158,8 +1245,8 @@ class TestPopulateEmbeddingsCommand:
             return 0, f"{provider}: unavailable"
 
         monkeypatch.setattr(module, "_attempt_network_provider", attempt)
-        monkeypatch.setattr(module, "_combined_member_gaps", lambda *_args: {"openai-text": 1})
-        monkeypatch.setattr(module, "_missing_for_provider", lambda *_args: 1)
+        monkeypatch.setattr(module, "_combined_member_gaps", _positional_stub({"openai-text": 1}))
+        monkeypatch.setattr(module, "_missing_for_provider", _positional_stub(1))
 
         fetched, rebuilt, performed = _populate_all({}, [_combined_member_func("text", "ast")])
 
@@ -1188,6 +1275,15 @@ class TestPopulateEmbeddingsCommand:
             if sync_changes_hashes:
                 baselines["function_hashes"] = {"f.py:f:1": {"hash": "a", "text_hash": "t"}}
 
+        def attempt(_provider: str, *_args: object) -> tuple[int, str | None]:
+            return fetched, None
+
+        def member_gaps(*_args: object) -> dict[str, int]:
+            return {}
+
+        def missing(_baselines: object, _functions: object, provider: str) -> int:
+            return combined_missing if provider == "combined" else 0
+
         def rebuild(*_args: object, **_kwargs: object) -> int:
             calls["rebuild"] += 1
             return 7
@@ -1199,22 +1295,12 @@ class TestPopulateEmbeddingsCommand:
         monkeypatch.setattr(
             module,
             "extract_all_function_infos",
-            lambda **_kwargs: [_combined_member_func("text", "ast")],
+            _scan_stub(_combined_member_func("text", "ast")),
         )
         monkeypatch.setattr(module, "_synchronize_scanned_function_hashes", sync)
-        monkeypatch.setattr(
-            module,
-            "_attempt_network_provider",
-            lambda _provider, *_args: (fetched, None),
-        )
-        monkeypatch.setattr(module, "_combined_member_gaps", lambda *_args: {})
-        monkeypatch.setattr(
-            module,
-            "_missing_for_provider",
-            lambda _baselines, _functions, provider: (
-                combined_missing if provider == "combined" else 0
-            ),
-        )
+        monkeypatch.setattr(module, "_attempt_network_provider", attempt)
+        monkeypatch.setattr(module, "_combined_member_gaps", member_gaps)
+        monkeypatch.setattr(module, "_missing_for_provider", missing)
         monkeypatch.setattr(module, "_populate_combined_scoped", rebuild)
         monkeypatch.setattr(module, "save_baselines", save)
         return calls
@@ -1326,7 +1412,7 @@ class TestPopulateEmbeddingsCommand:
 
         for name, family in expected.items():
             captured.clear()
-            _PROVIDER_MAP[name]({}, [])
+            _ = _PROVIDER_MAP[name]({}, [])
             assert captured == [family]
 
 
@@ -1453,7 +1539,7 @@ class TestAutoPopulateMissingEmbeddings:
             requested_providers.append(name)
             return fake_populate
 
-        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", lambda *_: None)
+        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", _positional_stub(None))
         monkeypatch.setattr(
             similarity_checks,
             "get_provider_populator",
@@ -1463,7 +1549,7 @@ class TestAutoPopulateMissingEmbeddings:
         monkeypatch.setattr(
             similarity_checks,
             "fit_pca",
-            lambda *_args, **_kwargs: (None, 0, False),
+            _stub((None, 0, False)),
         )
 
         similarity_checks.run_provider_similarity_checks(
@@ -1527,7 +1613,7 @@ class TestAutoPopulateMissingEmbeddings:
             requested_providers.append(name)
             return fake_populate
 
-        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", lambda *_: None)
+        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", _positional_stub(None))
         monkeypatch.setattr(
             similarity_checks,
             "get_provider_populator",
@@ -1680,7 +1766,7 @@ class TestMaxSimilaritiesExcluding:
             vec = (
                 previous
                 if i % 3 == 0 and previous is not None
-                else [float(v) for v in rng.standard_normal(24)]
+                else [rng.standard_normal() for _ in range(24)]
             )
             funcs.append(
                 FunctionInfo(
@@ -1731,7 +1817,7 @@ class TestMaxSimilaritiesExcluding:
         funcs = cls.make(20, seed=4)
         matrix = compute_similarity_matrix(funcs)
         before = matrix.copy()
-        refactor_index._max_similarities_excluding(  # ruff:ignore[private-member-access]
+        _ = refactor_index._max_similarities_excluding(  # ruff:ignore[private-member-access]
             matrix, funcs, [], [], 2
         )
         assert np.array_equal(matrix, before)
@@ -1767,14 +1853,12 @@ class TestFindViolationsMatchesPerPairCosine:
         rng = np.random.default_rng(seed)
         funcs: list[FunctionInfo] = []
         for i in range(count):
-            vec = [float(v) for v in rng.standard_normal(dim)]
+            vec = [rng.standard_normal() for _ in range(dim)]
             previous = funcs[-1].embedding if funcs else None
             if i % 4 == 3 and previous is not None:
                 # A planted near-duplicate, so the thresholds actually fire.
-                vec = [
-                    v + float(n)
-                    for v, n in zip(previous, rng.standard_normal(dim) * 0.01, strict=True)
-                ]
+                noise = [rng.standard_normal() * 0.01 for _ in range(dim)]
+                vec = [v + n for v, n in zip(previous, noise, strict=True)]
             funcs.append(
                 FunctionInfo(
                     name=f"f{i}",
@@ -1910,8 +1994,8 @@ class TestFlaggedEdges:
         # b and c sit on opposite sides of a, so they are never similar themselves.
         vectors = {
             "a": [1.0, 0.0],
-            "b": [cos_ab, float(np.sqrt(1 - cos_ab**2))],
-            "c": [cos_ac, -float(np.sqrt(1 - cos_ac**2))],
+            "b": [cos_ab, math.sqrt(1 - cos_ab**2)],
+            "c": [cos_ac, -math.sqrt(1 - cos_ac**2)],
         }
         functions = [
             FunctionInfo(
@@ -1932,9 +2016,9 @@ class TestFlaggedEdges:
                 f"text-{name}": vector for name, vector in vectors.items()
             },
         }
-        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", lambda *_: None)
-        monkeypatch.setattr(similarity_checks, "fit_pca", lambda *_, **__: (None, 0, False))
-        monkeypatch.setattr(similarity_checks, "_report_violations", lambda *_, **__: None)
+        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", _positional_stub(None))
+        monkeypatch.setattr(similarity_checks, "fit_pca", _stub((None, 0, False)))
+        monkeypatch.setattr(similarity_checks, "_report_violations", _stub(None))
         flagged: list[FlaggedEdge] = []
 
         similarity_checks.run_provider_similarity_checks(
@@ -1955,7 +2039,7 @@ class TestFlaggedEdges:
 class TestProviderConsolidationReview:
     """Tests for routing provider failures through the Jev review."""
 
-    FUNCTION = FunctionInfo(
+    FUNCTION: ClassVar[FunctionInfo] = FunctionInfo(
         name="alpha",
         file="alpha.py",
         start_line=1,
@@ -1979,7 +2063,7 @@ class TestProviderConsolidationReview:
             provider: ProviderEntry,
             *_: object,
             flagged: list[FlaggedEdge] | None = None,
-            **__: object,
+            **_kwargs: object,
         ) -> None:
             if crash and provider.label == "Voyage-Text":
                 message = "voyage exploded"
@@ -2026,7 +2110,7 @@ class TestProviderConsolidationReview:
         cls.install_providers(monkeypatch)
         modes: list[bool] = []
 
-        def fake_triage(*_: object, cached_only: bool, **__: object) -> None:
+        def fake_triage(*_: object, cached_only: bool, **_kwargs: object) -> None:
             modes.append(cached_only)
 
         monkeypatch.setattr(code_similarity, "triage_flagged_pairs", fake_triage)
@@ -2047,7 +2131,7 @@ class TestProviderConsolidationReview:
     def test_cleared_pairs_pass_the_gate(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A provider failure disappears when every flagged pair clears."""
         cls.install_providers(monkeypatch)
-        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", lambda *_, **__: None)
+        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
 
         cls.run_gate()
 
@@ -2055,9 +2139,7 @@ class TestProviderConsolidationReview:
     def test_confirmed_pair_fails_with_report(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A confirmed pair shows the review and the original provider detail."""
         cls.install_providers(monkeypatch)
-        monkeypatch.setattr(
-            code_similarity, "triage_flagged_pairs", lambda *_, **__: "REVIEW REPORT"
-        )
+        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub("REVIEW REPORT"))
 
         with pytest.raises(pytest.fail.Exception) as failure:
             cls.run_gate()
@@ -2073,7 +2155,7 @@ class TestProviderConsolidationReview:
         cls.install_providers(monkeypatch)
         scores: list[float] = []
 
-        def fake_triage(*_: object, fail_score: float, **__: object) -> None:
+        def fake_triage(*_: object, fail_score: float, **_kwargs: object) -> None:
             scores.append(fail_score)
 
         monkeypatch.setattr(code_similarity, "triage_flagged_pairs", fake_triage)
@@ -2090,7 +2172,7 @@ class TestProviderConsolidationReview:
     ) -> None:
         """A crashed provider still fails the gate after pairs clear."""
         cls.install_providers(monkeypatch, crash=True)
-        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", lambda *_, **__: None)
+        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
 
         with pytest.raises(pytest.fail.Exception, match="Provider failures") as failure:
             cls.run_gate()
@@ -2103,7 +2185,7 @@ class TestProviderConsolidationReview:
     ) -> None:
         """A failure with no recorded pair cannot be cleared by the review."""
         cls.install_providers(monkeypatch, record_edge=False)
-        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", lambda *_, **__: None)
+        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
 
         with pytest.raises(pytest.fail.Exception, match="Provider failures"):
             cls.run_gate()
@@ -2117,7 +2199,7 @@ class TestProviderConsolidationReview:
         def fake_run(
             *_: object,
             flagged: list[FlaggedEdge] | None = None,
-            **__: object,
+            **_kwargs: object,
         ) -> None:
             if record_edge and flagged is not None:
                 flagged.append((cls.FUNCTION, cls.FUNCTION, 0.99))
@@ -2142,7 +2224,7 @@ class TestProviderConsolidationReview:
     def test_combined_cleared_pairs_pass(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A combined failure disappears when every flagged pair clears."""
         cls.install_combined(monkeypatch)
-        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", lambda *_, **__: None)
+        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
 
         cls.run_combined()
 
@@ -2152,9 +2234,7 @@ class TestProviderConsolidationReview:
     ) -> None:
         """A confirmed combined pair shows the review and the original detail."""
         cls.install_combined(monkeypatch)
-        monkeypatch.setattr(
-            code_similarity, "triage_flagged_pairs", lambda *_, **__: "REVIEW REPORT"
-        )
+        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub("REVIEW REPORT"))
 
         with pytest.raises(pytest.fail.Exception) as failure:
             cls.run_combined()
@@ -2168,7 +2248,7 @@ class TestProviderConsolidationReview:
     ) -> None:
         """A combined failure with no recorded pair cannot be cleared."""
         cls.install_combined(monkeypatch, record_edge=False)
-        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", lambda *_, **__: None)
+        monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
 
         with pytest.raises(pytest.fail.Exception, match="combined detail"):
             cls.run_combined()
@@ -2179,7 +2259,7 @@ class TestProviderConsolidationReview:
     ) -> None:
         """The combined check reports a crash the same way as the other providers."""
 
-        def crash(*_: object, **__: object) -> None:
+        def crash(*_: object, **_kwargs: object) -> None:
             message = "combined exploded"
             raise RuntimeError(message)
 
@@ -2194,7 +2274,7 @@ class TestProviderConsolidationReview:
     def test_combined_skip_keeps_its_reason(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A skipped combined provider skips the test and names why."""
 
-        def skip(*_: object, **__: object) -> None:
+        def skip(*_: object, **_kwargs: object) -> None:
             pytest.skip("combined embeddings missing")
 
         monkeypatch.setattr(code_similarity, "_run_similarity_test", skip)
@@ -2213,7 +2293,7 @@ class TestProviderConsolidationReview:
         cls.install_combined(monkeypatch)
         modes: list[bool] = []
 
-        def fake_triage(*_: object, cached_only: bool, **__: object) -> None:
+        def fake_triage(*_: object, cached_only: bool, **_kwargs: object) -> None:
             modes.append(cached_only)
 
         monkeypatch.setattr(code_similarity, "triage_flagged_pairs", fake_triage)
@@ -2237,7 +2317,7 @@ class TestSimilarityConfiguration:
             captured["message"] = message
             captured["pytrace"] = pytrace
 
-        monkeypatch.setattr(similarity_checks.pytest, "fail", fake_fail)
+        monkeypatch.setattr(pytest, "fail", fake_fail)
 
         similarity_checks._report_violations(  # ruff:ignore[private-member-access]
             ["module.py:1 duplicated() vs other.py:1 copy() - similarity: 100.0%"],
@@ -2260,7 +2340,7 @@ class TestSimilarityConfiguration:
         """Generic settings affect the parallel-provider failure workflow."""
         captured: dict[str, object] = {}
 
-        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", lambda *_: None)
+        monkeypatch.setattr(similarity_checks, "load_provider_embeddings", _positional_stub(None))
 
         def fake_fit_pca(
             embeddings_cache: dict[str, list[float]],
@@ -2279,8 +2359,11 @@ class TestSimilarityConfiguration:
             captured["refactor_index_threshold"] = refactor_index_threshold
             captured["refactor_index_top_n"] = refactor_index_top_n
 
+        def fake_find_violations(*_: object) -> tuple[list[str], list[str]]:
+            return ["pair"], []
+
         monkeypatch.setattr(similarity_checks, "fit_pca", fake_fit_pca)
-        monkeypatch.setattr(similarity_checks, "_find_matrix_violations", lambda *_: (["pair"], []))
+        monkeypatch.setattr(similarity_checks, "_find_matrix_violations", fake_find_violations)
         monkeypatch.setattr(similarity_checks, "_report_violations", fake_report_violations)
 
         functions = [

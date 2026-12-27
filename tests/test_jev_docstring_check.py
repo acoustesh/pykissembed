@@ -11,6 +11,7 @@ import pytest
 import requests
 
 from pykissembed import jev
+from pykissembed._typed_json import is_json_list, is_json_object
 from pykissembed.checks import jev_docstring_audit
 from pykissembed.config import LANGUAGE_SUFFIXES, PyqtestConfig, reset_config_cache
 
@@ -57,8 +58,8 @@ class _Response:
     """Minimal Decisions API response double."""
 
     def __init__(self, payload: object, status_code: int = 200) -> None:
-        self.payload = payload
-        self.status_code = status_code
+        self.payload: object = payload
+        self.status_code: int = status_code
 
     def raise_for_status(self) -> None:
         """Model a successful HTTP status.
@@ -105,6 +106,16 @@ def _post_returning(payload: dict[str, object]) -> object:
     return post
 
 
+def _no_sleep(_seconds: float) -> None:
+    """Replace ``time.sleep`` so that retries do not wait.
+
+    Parameters
+    ----------
+    _seconds : float
+        Ignored delay.
+    """
+
+
 def _parse_docstring_score(payload: object) -> float | None:
     """Read the docstring rubric level from a Jev answer.
 
@@ -134,11 +145,13 @@ def _write_module(path: Path, name: str = "module.py") -> Path:
     """
     module = path / name
     _ = module.write_text(
-        '"""Module docstring."""\n\n\ndef greet(name: str) -> str:\n'
-        '    """Greet someone.\n\n    Parameters\n    ----------\n'
-        "    name : str\n        Who to greet.\n\n    Returns\n    -------\n"
-        '    str\n        Greeting.\n    """\n    # Explain the greeting choice.\n'
-        '    return "hello " + name\n',
+        (
+            '"""Module docstring."""\n\n\ndef greet(name: str) -> str:\n'
+            '    """Greet someone.\n\n    Parameters\n    ----------\n'
+            "    name : str\n        Who to greet.\n\n    Returns\n    -------\n"
+            '    str\n        Greeting.\n    """\n    # Explain the greeting choice.\n'
+            '    return "hello " + name\n'
+        ),
         encoding="utf-8",
     )
     return module
@@ -190,8 +203,10 @@ def _run_typescript_audit(
     src = tmp_path / "src"
     src.mkdir()
     _ = (src / "a.ts").write_text(
-        "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
-        "export function bare() { return 1; }\n",
+        (
+            "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
+            "export function bare() { return 1; }\n"
+        ),
         encoding="utf-8",
     )
     config = PyqtestConfig(
@@ -239,7 +254,7 @@ def test_failure_header_names_bars_and_model(
     """The failure message opens with the audit's exact summary line."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(1)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     with pytest.raises(pytest.fail.Exception) as failure:
         _run_check(tmp_path, monkeypatch)
@@ -261,7 +276,7 @@ def test_perfect_score_passes(
     """A level-5 score clears the default minimum without failure."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(_PASS_LEVEL)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     _run_check(tmp_path, monkeypatch)
 
@@ -273,7 +288,7 @@ def test_minor_issues_score_passes(
     """Level 4 (one or two very minor EIOD) is the intended pass band."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(4)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     _run_check(tmp_path, monkeypatch)
 
@@ -285,7 +300,7 @@ def test_important_errors_fail_with_level_in_message(
     """Level 2 fails and the message names the level and the required bar."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(2)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     with pytest.raises(pytest.fail.Exception) as exc_info:
         _run_check(tmp_path, monkeypatch)
@@ -303,7 +318,7 @@ def test_level_three_passes_at_the_minimum(
     """Level 3 clears the bar, so the pass band is 3-5 inclusive."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(3)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     _run_check(tmp_path, monkeypatch)
 
@@ -315,7 +330,7 @@ def test_level_two_is_the_first_failing_level(
     """Level 2 is one below the bar and therefore the first failure."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(2)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     with pytest.raises(pytest.fail.Exception) as exc_info:
         _run_check(tmp_path, monkeypatch)
@@ -332,7 +347,7 @@ def test_low_confidence_failure_passes_with_warning(
     """A below-the-bar grade at confidence <= 0.2 warns instead of failing."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(1, confidence)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     with pytest.warns(UserWarning, match="low confidence") as record:
         _run_check(tmp_path, monkeypatch)
@@ -347,7 +362,7 @@ def test_confidence_just_above_the_cutoff_still_fails(
     """Only confidence at or below 0.2 excuses a failing grade."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(_answers_response(1, 0.21)))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     with pytest.raises(pytest.fail.Exception, match=r"confidence 0\.21"):
         _run_check(tmp_path, monkeypatch)
@@ -425,8 +440,8 @@ def test_malformed_answers_are_skipped_not_failed(
 ) -> None:
     """A malformed Jev reply skips the symbol instead of failing the gate."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
-    monkeypatch.setattr(requests, "post", lambda *_a, **_k: _Response({"answers": {}}))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(requests, "post", _post_returning({"answers": {}}))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     # The reply is unparseable, so the symbol is never graded: the gate must
     # neither fail nor skip the run, but it does warn that it graded nothing.
@@ -472,8 +487,10 @@ def test_typescript_states_carry_their_jsdoc(tmp_path: Path) -> None:
     """A TS symbol's state starts with its JSDoc; TS test files are skipped."""
     (tmp_path / "__tests__").mkdir()
     _ = (tmp_path / "a.ts").write_text(
-        "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
-        "export function bare() { return 1; }\n",
+        (
+            "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
+            "export function bare() { return 1; }\n"
+        ),
         encoding="utf-8",
     )
     _ = (tmp_path / "a.test.ts").write_text("export function t() {}\n", encoding="utf-8")
@@ -551,7 +568,7 @@ def test_request_targets_decisions_api_with_score_question(
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", fake_post)
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     _run_check(tmp_path, monkeypatch)
 
@@ -559,21 +576,21 @@ def test_request_targets_decisions_api_with_score_question(
     call = calls[0]
     assert call["url"] == "https://openrouter.ai/api/alpha/decisions"
     body = call["json"]
-    assert isinstance(body, dict)
+    assert is_json_object(body)
     assert body["model"] == jev.JEV_MODEL
     state = body["state"]
     assert isinstance(state, dict)
     assert "source" in state
     assert "lineno" not in state
     questions = body["questions"]
-    assert isinstance(questions, dict)
+    assert is_json_object(questions)
     assert set(questions) == {"docstring_score"}
     question = questions["docstring_score"]
-    assert isinstance(question, dict)
+    assert is_json_object(question)
     assert question["type"] == "score"
     # `score` questions take criteria as an ordered list, not a dict.
     criteria = question["criteria"]
-    assert isinstance(criteria, list)
+    assert is_json_list(criteria)
     assert len(criteria) == 6
     headers = call["headers"]
     assert isinstance(headers, dict)
@@ -628,14 +645,14 @@ def test_out_of_range_score_is_skipped_not_failed(
     """A score outside the rubric is treated as malformed, not a failure."""
     payload = _answers_response(_PASS_LEVEL)
     answers = payload["answers"]
-    assert isinstance(answers, dict)
+    assert is_json_object(answers)
     entry = answers["docstring_score"]
     assert isinstance(entry, dict)
     entry["score"] = 99
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
     monkeypatch.setattr(requests, "post", _post_returning(payload))
-    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=lambda _s: None))
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=_no_sleep))
 
     # A score of 99 is outside the 0-5 wire range, so it is rejected as
     # malformed and the symbol goes ungraded rather than failing the gate.
@@ -696,7 +713,7 @@ def test_min_score_for_selects_the_test_bar_by_name() -> None:
     """Each symbol gets the bar that matches its category."""
     min_for = jev_docstring_audit._min_score_for  # ruff:ignore[private-member-access]
 
-    lib = jev_docstring_audit.SymbolState(
+    lib = jev.SymbolState(
         file_key="pykissembed/cli.py",
         symbol="check",
         kind="function",
@@ -704,7 +721,7 @@ def test_min_score_for_selects_the_test_bar_by_name() -> None:
         source="",
         has_docstring=True,
     )
-    tst = jev_docstring_audit.SymbolState(
+    tst = jev.SymbolState(
         file_key="pykissembed/checks/code_complexity.py",
         symbol="TestLineCount",
         kind="class",

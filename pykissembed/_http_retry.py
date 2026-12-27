@@ -3,6 +3,7 @@
 _HTTP_TOO_MANY_REQUESTS = 429
 _HTTP_SERVER_ERROR_MIN = 500
 _HTTP_SERVER_ERROR_MAX = 600
+_NO_STATUSES: frozenset[int] = frozenset()
 
 
 def is_retryable_status(status_code: object, extra_statuses: frozenset[int]) -> bool:
@@ -32,7 +33,7 @@ def is_retryable_http_error(
     timeout_error: type[Exception],
     *,
     http_error: type[Exception] | None = None,
-    extra_statuses: frozenset[int] = frozenset(),
+    extra_statuses: frozenset[int] = _NO_STATUSES,
 ) -> bool:
     """Classify timeout, rate-limit, and server failures for retry.
 

@@ -84,6 +84,7 @@ _TS_DIRECTIVES = (
 # An `as` cast's named children are its value and its target type;
 # `x as const` has only the value.
 _VALUE_AND_TYPE = 2
+_PY_ONLY = frozenset({".py"})
 
 
 @dataclass(frozen=True, order=True, slots=True)
@@ -628,7 +629,7 @@ def _scan_file(py_file: Path, *, root: Path) -> list[_Violation]:
     return sorted(violations)
 
 
-def _find_violations(root: Path, suffixes: frozenset[str] = frozenset({".py"})) -> list[_Violation]:
+def _find_violations(root: Path, suffixes: frozenset[str] = _PY_ONLY) -> list[_Violation]:
     """Return all forbidden constructs below a consumer project root.
 
     Parameters
@@ -670,8 +671,10 @@ def test_no_suppressions_or_casts() -> None:
         for item in violations
     )
     pytest.fail(
-        "Suppression/cast gate failed. Remove every static-analysis ignore directive, "
-        "typing cast and Any type from project source. In place of Any, use a specific "
-        f"type, a generic, a Protocol or object:\n{details}",
+        (
+            "Suppression/cast gate failed. Remove every static-analysis ignore directive, "
+            "typing cast and Any type from project source. In place of Any, use a specific "
+            f"type, a generic, a Protocol or object:\n{details}"
+        ),
         pytrace=False,
     )

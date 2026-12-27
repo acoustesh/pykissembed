@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 import pytest
 
+from pykissembed._typed_json import is_object_dict
 from pykissembed.config import get_config as _get_config
 from pykissembed.paths import resolve_paths as _resolve_paths
 from pykissembed.similarity.ast_helpers import (
@@ -47,6 +48,7 @@ from pykissembed.similarity.embeddings import (
 )
 from pykissembed.similarity.storage import (
     REGISTRY,
+    get_content_hash,
     load_baselines,
     merge_embedding_caches,
     save_baselines,
@@ -285,7 +287,7 @@ def _find_uncached(
     return [
         f
         for f in functions
-        if get_cached_embedding(baselines, getattr(f, hash_attr), cache_key) is None
+        if get_cached_embedding(baselines, get_content_hash(f, hash_attr), cache_key) is None
     ]
 
 
@@ -358,8 +360,10 @@ def _populate_provider(
         return len(uncached)
     except ModuleNotFoundError as e:
         _emit(
-            f"{cfg.label}: skipping — '{e.name}' is not installed "
-            "(install 'pykissembed[cloud]' to enable cloud population)",
+            (
+                f"{cfg.label}: skipping — '{e.name}' is not installed "
+                "(install 'pykissembed[cloud]' to enable cloud population)"
+            ),
         )
         return 0
     except _ProviderRequestError as e:
@@ -430,8 +434,8 @@ def _populate_jina(baselines: Baselines, functions: list[FunctionInfo], cfg: _Ji
     uncached = [
         func
         for func in functions
-        if query_cache.get(getattr(func, hash_attr)) is None
-        or passage_cache.get(getattr(func, hash_attr)) is None
+        if query_cache.get(get_content_hash(func, hash_attr)) is None
+        or passage_cache.get(get_content_hash(func, hash_attr)) is None
     ]
     if not uncached:
         _emit(f"{cfg.label}: all functions already cached")
@@ -447,7 +451,7 @@ def _populate_jina(baselines: Baselines, functions: list[FunctionInfo], cfg: _Ji
         # Both halves are staged before either cache is merged, so a failure
         # part-way through cannot leave a function with a query but no passage.
         for func, query_emb, passage_emb in zip(uncached, query_embs, passage_embs, strict=True):
-            key = getattr(func, hash_attr)
+            key = get_content_hash(func, hash_attr)
             query_updates[key] = query_emb
             passage_updates[key] = passage_emb
         merge_embedding_caches(
@@ -461,8 +465,10 @@ def _populate_jina(baselines: Baselines, functions: list[FunctionInfo], cfg: _Ji
         return len(uncached)
     except ModuleNotFoundError as e:
         _emit(
-            f"{cfg.label}: skipping — '{e.name}' is not installed "
-            "(install 'pykissembed[cloud]' to enable cloud population)",
+            (
+                f"{cfg.label}: skipping — '{e.name}' is not installed "
+                "(install 'pykissembed[cloud]' to enable cloud population)"
+            ),
         )
         return 0
     except _ProviderRequestError as e:
@@ -749,11 +755,13 @@ def _populate_combined_scoped(
     if member_gaps:
         details = ", ".join(f"{provider}: {missing}" for provider, missing in member_gaps.items())
         pytest.skip(
-            "Cannot build combined embeddings until every member cache covers "
-            f"the scanned functions ({details}). Run: "
-            "pykissembed populate-embeddings --provider <name>, or fill every "
-            "member and rebuild combined with: "
-            "uv run pykissembed populate-embeddings --provider all",
+            (
+                "Cannot build combined embeddings until every member cache covers "
+                f"the scanned functions ({details}). Run: "
+                "pykissembed populate-embeddings --provider <name>, or fill every "
+                "member and rebuild combined with: "
+                "uv run pykissembed populate-embeddings --provider all"
+            ),
         )
 
     _ = REGISTRY.rebuild_combined(baselines)
@@ -868,7 +876,7 @@ def _scoped_text_hashes(baselines: Baselines, directories: list[_Path]) -> set[s
     scoped: set[str] = set()
     unscoped: set[str] = set()
     for key, entry in _get_function_hashes(baselines).items():
-        if not isinstance(entry, dict):
+        if not is_object_dict(entry):
             continue
         text_hash = entry.get("text_hash")
         if isinstance(text_hash, str) and text_hash:
@@ -1356,6 +1364,24 @@ def populate_embeddings(provider: str = "all") -> None:
     populate_provider_embeddings(provider)
 
 
+class _CliArgs(argparse.Namespace):
+    """Typed result of the module's argument parser.
+
+    Attributes
+    ----------
+    provider : str
+        Value of the required ``--provider`` option.
+    paths : list[Path] | None
+        Every ``--path`` given, or ``None`` when the option is absent.
+    cached_only : bool
+        Whether ``--cached-only`` was given.
+    """
+
+    provider: str = ""
+    paths: list[_Path] | None = None
+    cached_only: bool = False
+
+
 def main() -> None:
     """CLI entry point."""
     parser = argparse.ArgumentParser(
@@ -1380,7 +1406,7 @@ def main() -> None:
         action="store_true",
         help="Inspect cache coverage without API calls or writes",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=_CliArgs())
 
     try:
         populate_provider_embeddings(args.provider, paths=args.paths, cached_only=args.cached_only)

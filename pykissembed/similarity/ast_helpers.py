@@ -21,6 +21,7 @@ from pykissembed.paths import is_test_path, iter_source_files, resolve_paths
 from pykissembed.similarity.types import FunctionInfo
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -70,7 +71,8 @@ def normalize_ast_tokens(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Clas
         # Copy first: callers still need the original node's empty fields.
         node = copy.deepcopy(node)
         for child in ast.walk(node):
-            for name, value in ast.iter_fields(child):
+            fields: Iterator[tuple[str, object]] = ast.iter_fields(child)
+            for name, value in fields:
                 if value == []:
                     delattr(child, name)
     return ast.dump(node, annotate_fields=True, include_attributes=False)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,9 +10,11 @@ from jsonschema import ValidationError
 if TYPE_CHECKING:
     from pathlib import Path
 
+from pykissembed._typed_json import load_json
 from pykissembed.baselines_engine import (
     SCHEMA_VERSION,
     BaselineEnvelope,
+    is_baseline_data,
     is_v1_envelope,
     load_envelope,
     ratchet,
@@ -39,7 +40,7 @@ class TestEnvelope:
     def test_migrate_v0(tmp_path: Path) -> None:
         """A bare dict (v0) should be migrated to v1 envelope on load."""
         path = tmp_path / "complexity.json"
-        path.write_text('{"cc_threshold": 12}', encoding="utf-8")
+        _ = path.write_text('{"cc_threshold": 12}', encoding="utf-8")
         loaded = load_envelope(path, kind="complexity")
         assert loaded.data == {"cc_threshold": 12}
         # The migrated file should now be valid v1
@@ -49,12 +50,12 @@ class TestEnvelope:
     def test_invalid_envelope_rejected(tmp_path: Path) -> None:
         """An envelope with a wrong schema_version must be rejected."""
         path = tmp_path / "complexity.json"
-        path.write_text(
+        _ = path.write_text(
             '{"schema_version": "9.9", "kind": "complexity", "data": {}}',
             encoding="utf-8",
         )
         with pytest.raises(ValidationError):
-            load_envelope(path, kind="complexity")
+            _ = load_envelope(path, kind="complexity")
 
     @staticmethod
     def test_missing_file_returns_empty(tmp_path: Path) -> None:
@@ -67,6 +68,28 @@ class TestEnvelope:
     def test_schema_version_constant() -> None:
         """The SCHEMA_VERSION constant must equal '1.0'."""
         assert SCHEMA_VERSION == "1.0"
+
+    @staticmethod
+    def test_file_without_an_object_loads_as_empty(tmp_path: Path) -> None:
+        """A baseline file that holds a JSON list has no data to migrate."""
+        path = tmp_path / "x.json"
+        _ = path.write_text("[1, 2]", encoding="utf-8")
+        assert load_envelope(path, kind="complexity").data == {}
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ({"a": {"b": [1, 2.5, "c", True, None]}}, True),
+            ([1], False),
+            ({"a": {"b": [object()]}}, False),
+            ({"a": {1: "b"}}, False),
+        ],
+        ids=["json", "not-an-object", "bad-leaf", "bad-key"],
+    )
+    def test_baseline_data_is_checked_to_its_leaves(value: object, *, expected: bool) -> None:
+        """Only a dict made of JSON values all the way down is accepted."""
+        assert is_baseline_data(value) is expected
 
 
 class TestRatchet:
@@ -110,11 +133,11 @@ class TestRatchet:
 
 
 def _read_json(path: Path) -> object:
-    """Helper: read JSON file as object (typed via cast).
+    """Helper: read JSON file as object.
 
     Returns
     -------
     object
         The value parsed from *path*'s JSON contents.
     """
-    return json.loads(path.read_text(encoding="utf-8"))
+    return load_json(path.read_text(encoding="utf-8"))

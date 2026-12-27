@@ -51,7 +51,7 @@ class TestInit:
     def test_init_appends_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Init adds a [tool.pykissembed] block to pyproject.toml."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]
@@ -73,7 +73,7 @@ class TestInit:
     def test_init_idempotent_without_force(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Init refuses to overwrite an existing block."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]
@@ -99,7 +99,7 @@ class TestInit:
     def test_init_with_force_overwrites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Init --force overwrites the existing block."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]
@@ -132,7 +132,7 @@ class TestInit:
         (e.g. a stray ``["."]`` line) appended after the new block.
         """
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]
@@ -167,7 +167,7 @@ class TestInit:
     ) -> None:
         """Forced scaffolding keeps an explicit cached-only TOML setting."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]
@@ -196,11 +196,11 @@ class TestInit:
     ) -> None:
         """Forced scaffolding retains an explicit cached_only = false opt-in."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        text = (
             '[project]\nname = "demo"\nversion = "0.1.0"\n'
-            '[tool.pykissembed]\npaths = ["lib"]\ncached_only = false\n',
-            encoding="utf-8",
+            '[tool.pykissembed]\npaths = ["lib"]\ncached_only = false\n'
         )
+        _ = pyproject.write_text(text, encoding="utf-8")
         monkeypatch.chdir(tmp_path)
 
         result = runner.invoke(app, ["init", "--force"])
@@ -213,7 +213,7 @@ class TestInit:
     def test_init_creates_vscode_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Init also creates .vscode/settings.json with pykissembed's pytest settings."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]
@@ -238,7 +238,7 @@ class TestInit:
     ) -> None:
         """Running init twice in a row is a no-op the second time."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]
@@ -249,7 +249,7 @@ class TestInit:
             encoding="utf-8",
         )
         monkeypatch.chdir(tmp_path)
-        runner.invoke(app, ["init"])
+        _ = runner.invoke(app, ["init"])
         settings_path = tmp_path / ".vscode" / "settings.json"
         first_run = settings_path.read_text()
 
@@ -265,7 +265,7 @@ class TestInit:
     ) -> None:
         """An already-onboarded project still gets .vscode/settings.json synced."""
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(
+        _ = pyproject.write_text(
             dedent(
                 """
                 [project]

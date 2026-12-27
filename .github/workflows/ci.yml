@@ -63,8 +63,6 @@ jobs:
       - name: ty (cloud)
         working-directory: pykissembed_cloud
         run: uv run --no-sync ty check
-      # Exits non-zero for a new finding, and also when a baselined one is gone.
-      # In that case run it locally, which updates the baseline, and commit that.
       - name: BasedPyright (core and tests)
         run: uv run --no-sync basedpyright
       - name: BasedPyright (cloud)

@@ -19,6 +19,7 @@ import pytest
 from pykissembed import lang_ts
 from pykissembed._http_retry import is_retryable_http_error as _is_retryable_http_error
 from pykissembed._http_retry import is_retryable_status as _is_retryable_status
+from pykissembed._typed_json import load_json
 from pykissembed.config import get_config
 from pykissembed.paths import is_test_path, iter_source_files, warn_non_utf8
 from pykissembed.similarity.ast_helpers import compute_content_hash
@@ -293,13 +294,13 @@ def _answer_number(payload: object, question_id: str, field: str) -> float | Non
         The value as a float, or ``None`` when any level of the path is
         missing or not a dict, or the value is not a finite non-bool number.
     """
-    if not isinstance(payload, dict):
+    if not is_str_object_dict(payload):
         return None
     answers = payload.get("answers")
-    if not isinstance(answers, dict):
+    if not is_str_object_dict(answers):
         return None
     entry = answers.get(question_id)
-    if not isinstance(entry, dict):
+    if not is_str_object_dict(entry):
         return None
     raw = entry.get(field)
     # bool is an int subclass, but cannot be a meaningful number here.
@@ -438,7 +439,7 @@ def read_threshold(data: object, key: str, default: float, max_level: float) -> 
         The configured minimum level, clamped into ``[0, max_level]`` so a
         hand-edited file cannot demand a level outside the rubric.
     """
-    mapping = data if isinstance(data, dict) else {}
+    mapping = data if is_str_object_dict(data) else {}
     raw = mapping.get(key, default)
     if isinstance(raw, bool) or not isinstance(raw, int | float):
         return float(default)
@@ -510,8 +511,11 @@ def report_audit(
     # Warn before any failure so excused grades show up either way.
     if uncertain:
         warnings.warn(
-            f"{label}: {len(uncertain)} symbol(s) {uncertain_detail} passed on low "
-            f"confidence (<= {LOW_CONFIDENCE:g}):\n" + "\n".join(uncertain),
+            (
+                f"{label}: {len(uncertain)} symbol(s) {uncertain_detail} passed on low "
+                f"confidence (<= {LOW_CONFIDENCE:g}):\n"
+            )
+            + "\n".join(uncertain),
             UserWarning,
             stacklevel=4,
         )
@@ -581,10 +585,12 @@ def open_cache(config: PyqtestConfig) -> sqlite3.Connection:
     # WAL permits readers and writers in separate pytest-xdist workers.
     _ = conn.execute("PRAGMA journal_mode=WAL")
     _ = conn.execute(
-        "CREATE TABLE IF NOT EXISTS jev_responses ("
-        "state_hash TEXT NOT NULL, question_hash TEXT NOT NULL, "
-        "model TEXT NOT NULL, response TEXT NOT NULL, updated_at TEXT NOT NULL, "
-        "PRIMARY KEY (state_hash, question_hash))"
+        (
+            "CREATE TABLE IF NOT EXISTS jev_responses ("
+            "state_hash TEXT NOT NULL, question_hash TEXT NOT NULL, "
+            "model TEXT NOT NULL, response TEXT NOT NULL, updated_at TEXT NOT NULL, "
+            "PRIMARY KEY (state_hash, question_hash))"
+        ),
     )
     conn.commit()
     # ponytail: Unused rows are small; add pruning if this file grows materially.
@@ -890,11 +896,24 @@ def _stored_answer(key: tuple[str, str], conn: sqlite3.Connection) -> tuple[obje
     -------
     tuple[object, object] | None
         The response text and the model that gave it, or ``None`` on a miss.
+
+    Raises
+    ------
+    TypeError
+        If the connection returns rows in another form than plain tuples.
     """
-    row = conn.execute(
+    fetchone: Callable[[], object] = conn.execute(
         "SELECT response, model FROM jev_responses WHERE state_hash = ? AND question_hash = ?", key
-    ).fetchone()
-    return None if row is None else (row[0], row[1])
+    ).fetchone
+    match fetchone():
+        case None:
+            return None
+        case (object() as response, object() as model):
+            return response, model
+        case row:
+            # Never a miss: that would pay for the same answer again.
+            msg = f"unexpected cache row: {row!r}"
+            raise TypeError(msg)
 
 
 def stored_model(
@@ -962,7 +981,7 @@ def require_grade[T](
         # require another paid request for the same state and question. A stored
         # answer that no longer parses counts as a miss and is asked for again.
         try:
-            stored = parse(json.loads(str(row[0])))
+            stored = parse(load_json(str(row[0])))
         except json.JSONDecodeError:
             stored = None
         if stored is not None:
@@ -978,8 +997,10 @@ def require_grade[T](
     # stored under the same key, so later runs give the same result; only the
     # model column tells them apart.
     _ = conn.execute(
-        "INSERT OR REPLACE INTO jev_responses "
-        "(state_hash, question_hash, model, response, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (
+            "INSERT OR REPLACE INTO jev_responses "
+            "(state_hash, question_hash, model, response, updated_at) VALUES (?, ?, ?, ?, ?)"
+        ),
         (*key, model, response_text, datetime.now(UTC).isoformat()),
     )
     conn.commit()

@@ -19,10 +19,14 @@ from typing import TYPE_CHECKING, TypeGuard
 import numpy as np
 
 from pykissembed._http_retry import is_retryable_http_error as _is_retryable_http_error
+from pykissembed._typed_json import is_json_list
+from pykissembed._typed_json import is_json_object as _is_str_object_dict
 from pykissembed.config import get_config
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import numpy.typing as npt
 
 from pykissembed.similarity.constants import (
     CODESTRAL_EMBED_MODEL,
@@ -136,7 +140,7 @@ def _requests_api() -> tuple[Callable[..., object], type[Exception], type[Except
         If requests does not expose the expected runtime API.
     """
     requests_module = import_module("requests")
-    exceptions = getattr(requests_module, "exceptions", None)
+    exceptions: object = getattr(requests_module, "exceptions", None)
     if exceptions is None:
         msg = "requests.exceptions is required"
         raise TypeError(msg)
@@ -192,6 +196,22 @@ def _get_tiktoken_encoding() -> object:
     return _require_callable(tiktoken_module, "get_encoding")("cl100k_base")
 
 
+def _is_token_sequence(value: object) -> TypeGuard[list[object] | tuple[object, ...]]:
+    """Check whether *value* is a list or tuple, whatever it contains.
+
+    Parameters
+    ----------
+    value : object
+        The encoder output to inspect.
+
+    Returns
+    -------
+    bool
+        ``True`` if *value* is a ``list`` or a ``tuple``.
+    """
+    return isinstance(value, (list, tuple))
+
+
 def _truncate_to_token_limit(text: str, max_tokens: int, encoder: object) -> str:
     """Truncate text to fit within a token limit using tiktoken.
 
@@ -214,7 +234,7 @@ def _truncate_to_token_limit(text: str, max_tokens: int, encoder: object) -> str
     if not callable(encode_fn) or not callable(decode_fn):
         return text
     raw_tokens: object = encode_fn(text)
-    tokens: list[object] = list(raw_tokens) if isinstance(raw_tokens, (list, tuple)) else []
+    tokens: list[object] = list(raw_tokens) if _is_token_sequence(raw_tokens) else []
     if len(tokens) <= max_tokens:
         return text
     truncated_tokens = tokens[:max_tokens]
@@ -529,7 +549,7 @@ def _parse_bearer_response(payload: object) -> list[list[float]]:
         msg = "embedding API returned a non-object response"
         raise EmbeddingResponseError(msg)
     raw_data = payload.get("data")
-    if not isinstance(raw_data, list):
+    if not is_json_list(raw_data):
         msg = "embedding API response does not contain a data array"
         raise EmbeddingResponseError(msg)
     embeddings: list[list[float]] = []
@@ -539,7 +559,7 @@ def _parse_bearer_response(payload: object) -> list[list[float]]:
             msg = f"embedding API returned a non-object item at index {item_index}"
             raise EmbeddingResponseError(msg)
         raw_embedding = item.get("embedding")
-        if not isinstance(raw_embedding, list) or not raw_embedding:
+        if not is_json_list(raw_embedding) or not raw_embedding:
             msg = f"embedding API returned an invalid vector at index {item_index}"
             raise EmbeddingResponseError(msg)
         components: list[float] = []
@@ -594,7 +614,7 @@ def _parse_voyage_embedding_item(
         raise ValueError(msg)
 
     raw_embedding = value.get("embedding")
-    if not isinstance(raw_embedding, list) or not raw_embedding:
+    if not is_json_list(raw_embedding) or not raw_embedding:
         msg = f"Voyage API returned an invalid embedding for index {raw_index}"
         raise ValueError(msg)
     # Validate and convert in one pass so the float() call sits inside the
@@ -639,7 +659,7 @@ def _parse_voyage_response(payload: object, expected_count: int) -> list[list[fl
         msg = "Voyage API returned a non-object response"
         raise ValueError(msg)
     raw_data = payload.get("data")
-    if not isinstance(raw_data, list):
+    if not is_json_list(raw_data):
         msg = "Voyage API response does not contain a data array"
         raise EmbeddingResponseError(msg)
     if len(raw_data) != expected_count:
@@ -765,7 +785,7 @@ def _build_openai_caller(
         """
         result = create_embeddings(input=truncated, model=model)
         data = getattr(result, "data", None)
-        if not isinstance(data, list):
+        if not is_json_list(data):
             msg = "OpenAI API returned invalid embedding data"
             raise TypeError(msg)
         values: list[list[float]] = []
@@ -864,11 +884,11 @@ def _build_provider_caller(
                 ],
                 config=embed_content_config(output_dimensionality=3072),
             )
-            embeddings = getattr(result, "embeddings", None)
+            embeddings: object = getattr(result, "embeddings", None)
             if embeddings is None:
                 msg = "Gemini API returned no embeddings"
                 raise ValueError(msg)
-            if not isinstance(embeddings, list):
+            if not is_json_list(embeddings):
                 msg = "Gemini API returned malformed embedding data"
                 raise TypeError(msg)
             values: list[list[float]] = []
@@ -984,6 +1004,10 @@ def get_embeddings_batch(
     )
 
 
+# NumPy's own annotation returns Any; on two float64 vectors the result is a scalar.
+_dot: Callable[[npt.NDArray[np.float64], npt.NDArray[np.float64]], np.float64] = np.dot
+
+
 def compute_cosine_similarity(a: list[float], b: list[float]) -> float:
     """Compute the cosine similarity between two vectors.
 
@@ -1003,7 +1027,7 @@ def compute_cosine_similarity(a: list[float], b: list[float]) -> float:
     a_arr = np.array(a)
     b_arr = np.array(b)
 
-    dot_product = np.dot(a_arr, b_arr)
+    dot_product = _dot(a_arr, b_arr)
     norm_a = np.linalg.norm(a_arr)
     norm_b = np.linalg.norm(b_arr)
 
@@ -1154,30 +1178,12 @@ def _is_float_embedding(value: object) -> TypeGuard[list[float]]:
     bool
         ``True`` if *value* is a ``list`` and every element is a ``float``.
     """
-    if not isinstance(value, list):
+    if not is_json_list(value):
         return False
     return all(isinstance(component, float) for component in value)
 
 
 is_float_embedding = _is_float_embedding
-
-
-def _is_str_object_dict(value: object) -> TypeGuard[dict[str, object]]:
-    """Check whether *value* is a dict with all string keys.
-
-    Parameters
-    ----------
-    value : object
-        The value to inspect.
-
-    Returns
-    -------
-    bool
-        ``True`` if *value* is a ``dict`` and every key is a ``str``.
-    """
-    if not isinstance(value, dict):
-        return False
-    return all(isinstance(key, str) for key in value)
 
 
 is_str_object_dict = _is_str_object_dict

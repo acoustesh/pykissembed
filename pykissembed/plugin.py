@@ -16,6 +16,7 @@ Loaded automatically by pytest when pykissembed is installed (via the
 
 from __future__ import annotations
 
+import operator
 import os
 import sys
 from importlib import import_module, util
@@ -26,6 +27,7 @@ import pytest
 from _pytest.mark.expression import Expression
 from _pytest.stash import StashKey
 
+from pykissembed._typed_json import is_json_list, is_json_object
 from pykissembed.config import get_config
 from pykissembed.paths import resolve_paths
 
@@ -54,6 +56,10 @@ _CHECK_MODULES = [
 # the installed pykissembed package is a check module.
 _CHECK_STEMS = frozenset(_CHECK_MODULES)
 
+# The same call, typed so that callers have to check what pytest returned:
+# its hooks and ini settings are declared as Any.
+_call_untyped: Callable[..., object] = operator.call
+
 
 def _load_callable(module_name: str, attribute: str) -> Callable[..., object]:
     """Load and validate one callable from a lazily imported module.
@@ -81,22 +87,6 @@ def _load_callable(module_name: str, attribute: str) -> Callable[..., object]:
         msg = f"{module_name}.{attribute} must be callable"
         raise TypeError(msg)
     return value
-
-
-def _is_str_object_dict(value: object) -> TypeGuard[dict[str, object]]:
-    """Return whether *value* is a dictionary with string keys.
-
-    Parameters
-    ----------
-    value : object
-        Untrusted value to narrow.
-
-    Returns
-    -------
-    bool
-        Whether the value has the required dictionary shape.
-    """
-    return isinstance(value, dict) and all(isinstance(key, str) for key in value)
 
 
 def _is_function_info(value: object) -> TypeGuard[FunctionInfo]:
@@ -260,8 +250,17 @@ def jev_review_cached_only(request: pytest.FixtureRequest, *, cached_only: bool)
         ``True`` when the run is cache-only, project config sets
         ``cached_only`` (``--allow-cloud-embeddings`` covers embeddings only),
         or the ``-m`` expression excludes ``jev``.
+
+    Raises
+    ------
+    TypeError
+        If the request does not belong to a test item.
     """
-    markers = {marker.name for marker in request.node.iter_markers()}
+    node: object = getattr(request, "node", None)
+    if not isinstance(node, pytest.Item):
+        msg = "jev_review_cached_only must be requested by a test item"
+        raise TypeError(msg)
+    markers = {marker.name for marker in node.iter_markers()}
     return (
         cached_only
         or get_config().cached_only
@@ -308,7 +307,7 @@ def shared_baselines() -> dict[str, object]:
         "load_minimal_baselines",
     )
     baselines = load_minimal_baselines()
-    if not _is_str_object_dict(baselines):
+    if not is_json_object(baselines):
         msg = "load_minimal_baselines must return dict[str, object]"
         raise TypeError(msg)
     return baselines
@@ -345,7 +344,7 @@ def shared_functions(
         "extract_all_function_infos",
     )
     functions = extract_all_function_infos(min_loc=1)
-    if not isinstance(functions, list) or not all(_is_function_info(item) for item in functions):
+    if not is_json_list(functions) or not all(_is_function_info(item) for item in functions):
         msg = "extract_all_function_infos must return list[FunctionInfo]"
         raise TypeError(msg)
     return [item for item in functions if _is_function_info(item)]
@@ -779,6 +778,11 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Mod
         A ``Module`` collector for *file_path* if it is a not-yet-collected,
         non-init-path check module living under ``pykissembed/checks/``;
         ``None`` otherwise (deferring to pytest's default collection).
+
+    Raises
+    ------
+    TypeError
+        If pytest does not build a ``Module`` for the file.
     """
     if file_path.suffix != ".py":
         return None
@@ -805,7 +809,13 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Mod
     if resolved in collected:
         return None
     collected.add(resolved)
-    return pytest.Module.from_parent(parent, path=file_path)
+    # `from_parent` has no annotations, so what it returns is checked here.
+    from_parent = getattr(pytest.Module, "from_parent", None)
+    module = from_parent(parent, path=file_path) if callable(from_parent) else None
+    if not isinstance(module, pytest.Module):
+        msg = "pytest.Module.from_parent must return a Module"
+        raise TypeError(msg)
+    return module
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -871,8 +881,9 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
     # Each phase gets a real report built from an empty call, so terminals
     # and IDE explorers see a normal pass while no fixture is ever resolved.
     for phase in _PHASES:
-        call = pytest.CallInfo.from_call(lambda: None, phase)
-        hook.pytest_runtest_logreport(report=hook.pytest_runtest_makereport(item=item, call=call))
+        call = pytest.CallInfo[None].from_call(lambda: None, phase)
+        report = _call_untyped(hook.pytest_runtest_makereport, item=item, call=call)
+        hook.pytest_runtest_logreport(report=report)
     hook.pytest_runtest_logfinish(nodeid=item.nodeid, location=item.location)
     return True
 
@@ -891,8 +902,17 @@ def _testpaths_target_checks(config: pytest.Config, checks_dir: Path) -> bool:
     -------
     bool
         ``True`` when a ``testpaths`` entry resolves to *checks_dir* or a check file.
+
+    Raises
+    ------
+    TypeError
+        If pytest does not return ``testpaths`` as a list.
     """
-    testpaths = [str(entry) for entry in config.getini("testpaths")]
+    configured = _call_untyped(config.getini, "testpaths")
+    if not is_json_list(configured):
+        msg = "pytest must return testpaths as a list"
+        raise TypeError(msg)
+    testpaths = [str(entry) for entry in configured]
     for entry in testpaths:
         path = (config.rootpath / entry).resolve()
         if path == checks_dir.resolve() or _is_installed_check_path(str(path), checks_dir):

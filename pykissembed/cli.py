@@ -29,7 +29,8 @@ from rich.console import Console
 from rich.table import Table
 
 from pykissembed import __version__
-from pykissembed.baselines_engine import ratchet
+from pykissembed._typed_json import is_json_list, is_json_object, load_json
+from pykissembed.baselines_engine import is_baseline_data, ratchet
 from pykissembed.checks.lint_typecheck import build_report, run_basedpyright, run_ruff
 from pykissembed.config import get_config, load_config
 from pykissembed.providers.registry import discover_all
@@ -150,6 +151,8 @@ def ratchet_cmd(
     ------
     typer.Exit
         If the baseline directory is missing or ratcheting completes.
+    TypeError
+        If a baseline file to rewrite does not contain a JSON object.
     """
     config = get_config()
     bdir = baseline_dir or config.baseline_path
@@ -169,12 +172,15 @@ def ratchet_cmd(
             typer.echo(f"  skip {path.name}: {exc}")
             continue
         with path.open(encoding="utf-8") as f:
-            envelope = json.load(f)
-        data = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
-        if not isinstance(data, dict):
+            envelope = load_json(f.read())
+        data: object = envelope.get("data", envelope) if is_json_object(envelope) else {}
+        if not is_baseline_data(data):
             continue
         new_data = ratchet(data, current)
         if new_data != data:
+            if not is_json_object(envelope):
+                msg = f"{path.name} must contain a JSON object"
+                raise TypeError(msg)
             envelope["data"] = new_data
             with path.open("w", encoding="utf-8") as f:
                 json.dump(envelope, f, indent=2, sort_keys=True)
@@ -271,11 +277,13 @@ app.add_typer(providers_app, name="providers")
 
 @app.command()
 def populate_embeddings(
-    provider_name: str = typer.Option(
-        ...,
-        "--provider",
-        help="Canonical provider variant (for example, openai-text or openai-ast).",
-    ),
+    provider_name: Annotated[
+        str,
+        typer.Option(
+            "--provider",
+            help="Canonical provider variant (for example, openai-text or openai-ast).",
+        ),
+    ],
     paths: Annotated[
         list[Path] | None,
         typer.Option("--path", help="Directories to scan (default: configured source paths)."),
@@ -362,13 +370,24 @@ def type_review(
     typer.Exit
         With status 1 if the report is missing, or status 0 if no file has
         basedpyright diagnostics. Otherwise the command returns normally.
+    TypeError
+        If the report is not shaped like the lint gate's report.
     """
     if not report.exists():
         typer.echo(f"Report not found: {report}")
         raise typer.Exit(1)
-    payload = json.loads(report.read_text(encoding="utf-8"))
-    files = payload.get("files", {})
-    flagged_files = [f for f, d in files.items() if d.get("basedpyright")]
+    payload = load_json(report.read_text(encoding="utf-8"))
+    files = payload.get("files", {}) if is_json_object(payload) else None
+    if not is_json_object(files):
+        msg = f"{report} must contain a JSON object whose 'files' is an object"
+        raise TypeError(msg)
+    flagged_files: list[str] = []
+    for name, diagnostics in files.items():
+        if not is_json_object(diagnostics):
+            msg = f"{report} must map {name!r} to an object"
+            raise TypeError(msg)
+        if diagnostics.get("basedpyright"):
+            flagged_files.append(name)
     if not flagged_files:
         typer.echo("No basedpyright errors in report. Nothing to review.")
         raise typer.Exit(0)
@@ -435,7 +454,7 @@ def init(
         paths_str = ", ".join(f'"{p}"' for p in detected_paths)
         existing_config = _toml_value(_parse_pyproject(text), "tool", "pykissembed")
         cached_only_value = (
-            existing_config.get("cached_only") if isinstance(existing_config, dict) else None
+            existing_config.get("cached_only") if is_json_object(existing_config) else None
         )
         cached_only_line = (
             f"cached_only = {str(cached_only_value).lower()}\n"
@@ -569,7 +588,7 @@ def _toml_value(data: dict[str, object], *keys: str) -> object | None:
     """
     value: object = data
     for key in keys:
-        if not isinstance(value, dict):
+        if not is_json_object(value):
             return None
         value = value.get(key)
     return value
@@ -590,7 +609,7 @@ def _path_values(value: object | None) -> list[str]:
     """
     if isinstance(value, str):
         return [value]
-    if isinstance(value, list) and value:
+    if is_json_list(value) and value:
         return [str(path) for path in value]
     return []
 
@@ -608,7 +627,7 @@ def _package_roots(packages: object | None) -> list[str]:
     list[str]
         Package roots in first-seen order, or an empty list for non-lists.
     """
-    if not isinstance(packages, list):
+    if not is_json_list(packages):
         return []
     return list(
         dict.fromkeys(package.split("/", 1)[0] for package in packages if isinstance(package, str))

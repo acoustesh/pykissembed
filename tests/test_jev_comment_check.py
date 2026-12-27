@@ -8,6 +8,7 @@ import pytest
 import requests
 
 from pykissembed import jev
+from pykissembed._typed_json import is_json_list, is_json_object
 from pykissembed.checks import jev_comment_audit
 from pykissembed.config import PyqtestConfig
 
@@ -19,8 +20,8 @@ class _Response:
     """Minimal Decisions API response double."""
 
     def __init__(self, score: float, confidence: float | None = None) -> None:
-        self.score = score
-        self.confidence = confidence
+        self.score: float = score
+        self.confidence: float | None = confidence
 
     def json(self) -> dict[str, object]:
         """Return a score answer, with a confidence only when one was given.
@@ -71,7 +72,7 @@ def _run_check(
     ) -> _Response:
         _ = headers, timeout
         state = json["state"]
-        assert isinstance(state, dict)
+        assert is_json_object(state)
         symbol = state["symbol"]
         assert isinstance(symbol, str)
         sent.append(symbol)
@@ -193,9 +194,9 @@ def test_comment_rubric_has_ordered_five_levels() -> None:
     question = jev_comment_audit._QUESTIONS["comment_score"]  # ruff:ignore[private-member-access]
     assert question["type"] == "score"
     criteria = question["criteria"]
-    assert isinstance(criteria, list)
+    assert is_json_list(criteria)
     assert len(criteria) == 5
-    assert [item[0] for item in criteria] == ["0", "1", "2", "3", "4"]
+    assert [item[0] for item in criteria if isinstance(item, str)] == ["0", "1", "2", "3", "4"]
     instructions = question["instructions"]
     assert isinstance(instructions, str)
     assert "updated == text" in instructions

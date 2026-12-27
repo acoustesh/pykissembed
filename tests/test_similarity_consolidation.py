@@ -11,6 +11,7 @@ import pytest
 import requests
 
 from pykissembed import jev
+from pykissembed._typed_json import is_json_list, is_json_object
 from pykissembed.config import PyqtestConfig
 from pykissembed.similarity import consolidation
 from pykissembed.similarity.types import FlaggedEdge, FunctionInfo
@@ -26,7 +27,7 @@ class _Response:
     """Minimal Decisions API response double."""
 
     def __init__(self, payload: Body) -> None:
-        self.payload = payload
+        self.payload: Body = payload
 
     def json(self) -> Body:
         """Return the canned decoded body.
@@ -186,10 +187,25 @@ def _state_source(body: Body) -> str:
         The ``source`` field of the request state.
     """
     state = body["state"]
-    assert isinstance(state, dict)
+    assert is_json_object(state)
     source = state["source"]
     assert isinstance(source, str)
     return source
+
+
+def _question(body: Body, key: str) -> Body:
+    """Read one question sent to Jev.
+
+    Returns
+    -------
+    Body
+        The question stored under *key*.
+    """
+    questions = body["questions"]
+    assert is_json_object(questions)
+    question = questions[key]
+    assert is_json_object(question)
+    return question
 
 
 def test_rubric_matches_decision_table(
@@ -200,24 +216,27 @@ def test_rubric_matches_decision_table(
 
     _ = _triage(tmp_path)
 
-    questions = bodies[0]["questions"]
-    assert isinstance(questions, dict)
-    score_question = questions["consolidation_score"]
+    score_question = _question(bodies[0], "consolidation_score")
     assert score_question["type"] == "score"
     criteria = score_question["criteria"]
-    assert [criterion.split(":")[0] for criterion in criteria] == [
+    assert is_json_list(criteria)
+    assert all(isinstance(criterion, str) for criterion in criteria)
+    assert [criterion.split(":")[0] for criterion in criteria if isinstance(criterion, str)] == [
         "0 Keep separate",
         "1 Extract shared logic",
         "2 Share the core workflow",
         "3 Consolidate",
     ]
+    instructions = score_question["instructions"]
+    assert isinstance(instructions, str)
     assert (
         "What level of consolidation would simplify future changes to these two functions?"
-        in score_question["instructions"]
+        in instructions
     )
-    assert {questions[key]["type"] for key in ("shared_rule", "separate_contracts", "needs_flags")} == {
-        "noul"
-    }
+    assert {
+        _question(bodies[0], key)["type"]
+        for key in ("shared_rule", "separate_contracts", "needs_flags")
+    } == {"noul"}
 
 
 def test_question_scores_finished_consolidation_as_zero(
@@ -228,12 +247,11 @@ def test_question_scores_finished_consolidation_as_zero(
 
     _ = _triage(tmp_path)
 
-    questions = bodies[0]["questions"]
-    assert isinstance(questions, dict)
-    instructions = questions["consolidation_score"]["instructions"]
+    instructions = _question(bodies[0], "consolidation_score")["instructions"]
+    assert isinstance(instructions, str)
     assert (
-        "If both functions already delegate to the same shared implementation and only "
-        "thin entry points remain, score 0" in instructions
+        "If both functions already delegate to the same shared implementation and only thin entry points remain, score 0"
+        in instructions
     )
 
 

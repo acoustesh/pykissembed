@@ -134,7 +134,7 @@ when publishers reorganise their docs.
 - Tests: `uv run pytest <file>`
 - Add a test for every new function.
 - Lint and format: `ruff check --fix --preview --unsafe-fixes <file>` and `ruff format`
-- Type checking: `uv run ty check <file>` while editing, then `uv run basedpyright <file>`. For files in `pykissembed_cloud`, run both from that directory: it has its own settings and baseline
+- Type checking: `uv run ty check <file>` while editing, then `uv run basedpyright <file>`. For files in `pykissembed_cloud`, run both from that directory: it has its own settings. There is no baseline: fix every finding
 - Do not use `typing.Any`: prefer a specific type, a generic or a `Protocol`, then `object`
 
 # Repository Instructions and Memory

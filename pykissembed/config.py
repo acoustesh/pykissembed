@@ -14,6 +14,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pykissembed._typed_json import is_json_list, is_json_object
+
 # Source suffixes each opt-in language adds to every gate's file discovery.
 LANGUAGE_SUFFIXES: dict[str, frozenset[str]] = {
     "python": frozenset({".py"}),
@@ -172,7 +174,7 @@ def _coerce_str_list(value: object, *, key: str) -> list[str]:
     """
     if isinstance(value, str):
         return [value]
-    if isinstance(value, list):
+    if is_json_list(value):
         result: list[str] = []
         for item in value:
             if not isinstance(item, str):
@@ -203,7 +205,7 @@ def _require_str_list(value: object, *, key: str) -> list[str]:
     TypeError
         If *value* is not a list of strings.
     """
-    if not isinstance(value, list):
+    if not is_json_list(value):
         msg = f"[tool.pykissembed] {key!r} must be list[str]"
         raise TypeError(msg)
     return _coerce_str_list(value, key=key)
@@ -311,10 +313,10 @@ def _require_table(value: object, *, key: str) -> dict[str, object]:
     TypeError
         If *value* is not a table.
     """
-    if not isinstance(value, dict):
+    if not is_json_object(value):
         msg = f"[tool.pykissembed] {key!r} must be a table"
         raise TypeError(msg)
-    return {str(name): setting for name, setting in value.items()}
+    return dict(value)
 
 
 def load_config(start: Path | None = None) -> PyqtestConfig:
@@ -360,12 +362,9 @@ def load_config(start: Path | None = None) -> PyqtestConfig:
         return _auto_detect(Path.cwd())
 
     data = _read_toml(pyproject)
-    tools = data.get("tool", {})
-    if not isinstance(tools, dict):
-        tools = {}
-    section = tools.get("pykissembed", {})
-    if not isinstance(section, dict):
-        section = {}
+    tools = data.get("tool")
+    raw_section = tools.get("pykissembed") if is_json_object(tools) else None
+    section: dict[str, object] = raw_section if is_json_object(raw_section) else {}
 
     paths = _coerce_str_list(section.get("paths", ["src"]), key="paths")
     mode_raw = section.get("mode", "ratchet")

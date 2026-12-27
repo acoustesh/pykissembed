@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import warnings
 from importlib import metadata
-from typing import override
+from typing import TYPE_CHECKING, ClassVar, override
 
 from pykissembed.providers.base import Provider
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _BUILTIN_GROUP = "pykissembed.providers"
 
@@ -19,7 +22,7 @@ _BUILTIN_GROUP = "pykissembed.providers"
 class ProviderRegistry:
     """In-memory registry of installed embedding providers."""
 
-    __slots__ = ("_providers",)
+    __slots__: ClassVar[tuple[str, ...]] = ("_providers",)
 
     def __init__(self) -> None:
         """Create an empty registry."""
@@ -52,7 +55,8 @@ class ProviderRegistry:
         eps = list(metadata.entry_points(group=_BUILTIN_GROUP))
         for ep in reversed(eps):
             try:
-                loaded = ep.load()
+                load: Callable[[], object] = ep.load
+                loaded = load()
                 # An entry point may resolve to either a Provider *class*
                 # (needs instantiating) or an already-built singleton
                 # *instance*. Constructor failures receive the same isolation

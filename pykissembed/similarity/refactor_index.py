@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, TypedDict
 import numpy as np
 import numpy.typing as npt
 
+from pykissembed._typed_json import is_json_list, is_object_dict
 from pykissembed.similarity.ast_helpers import extract_all_function_infos
 from pykissembed.similarity.complexity import load_all_complexity_maps
 from pykissembed.similarity.constants import (
@@ -69,7 +70,7 @@ def _as_str_object_mapping(value: object) -> Mapping[str, object]:
     TypeError
         If any mapping key is not a string.
     """
-    if not isinstance(value, dict):
+    if not is_object_dict(value):
         return {}
     typed: dict[str, object] = {}
     for key, item in value.items():
@@ -145,7 +146,7 @@ def _parse_cached_embeddings(embeddings_obj: object) -> dict[str, list[float]]:
 
     parsed: dict[str, list[float]] = {}
     for key, value in embeddings_map.items():
-        if not isinstance(value, list):
+        if not is_json_list(value):
             continue
         parsed_vec: list[float] = []
         valid = True
@@ -200,7 +201,7 @@ def compute_similarity_matrix(functions: list[FunctionInfo]) -> Float32Array:
 
     # Normalize rows
     norms = np.linalg.norm(emb_matrix, axis=1, keepdims=True).astype(np.float32)
-    norms = np.where(norms == 0, np.float32(1.0), norms).astype(np.float32)
+    norms = np.where(np.equal(norms, 0), np.float32(1.0), norms).astype(np.float32)
     emb_normalized = emb_matrix / norms
 
     # Compute similarity matrix via matrix multiplication
@@ -314,10 +315,10 @@ def _max_similarities_excluding(
     """
     maxima = np.zeros(len(functions), dtype=np.float64)
     for i, func_a in enumerate(functions):
-        row = similarity_matrix[i].copy()
+        row = similarity_matrix[i, :].copy()
         while True:
             j = int(np.argmax(row))
-            score = float(row[j])
+            score = row.item(j)
             # The diagonal is zeroed, so a row never peaks below 0.0; reaching
             # that floor means no excluded-free pair scores above it.
             if score <= 0.0:
@@ -405,7 +406,9 @@ def get_refactor_priority_message(
         similarity_indices,
     )
 
-    above_threshold = [
+    above_threshold: list[
+        tuple[np.float64, FunctionInfo, np.float64, np.float32, np.float32, np.float64]
+    ] = [
         (
             refactor_indices[i],
             functions[i],

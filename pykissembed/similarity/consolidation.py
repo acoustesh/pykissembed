@@ -607,8 +607,10 @@ def _warn_passing_pairs(grouped: dict[str, list[_Row]], fail_score: float) -> No
             _format_pair(pair, verdict, fail_score) for pair, verdict in grouped[_WARN_ONLY]
         )
         messages.append(
-            f"Jev consolidation review: {len(grouped[_WARN_ONLY])} flagged pair(s) "
-            f"passed on low confidence (< {_WARN_ONLY_CONFIDENCE:g}):\n{entries}"
+            (
+                f"Jev consolidation review: {len(grouped[_WARN_ONLY])} flagged pair(s) "
+                f"passed on low confidence (< {_WARN_ONLY_CONFIDENCE:g}):\n{entries}"
+            ),
         )
     # These pairs passed, so override any ``-W error`` filter while reporting them.
     with warnings.catch_warnings():

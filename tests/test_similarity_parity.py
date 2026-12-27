@@ -49,6 +49,8 @@ def _make_function_infos(
     raw = rng.standard_normal(size=(n_samples, n_features))
     norms = np.linalg.norm(raw, axis=1, keepdims=True)
     normalised = (raw / norms).astype(np.float32)
+    # The shape does not change; reshape tells the type checker that it is 2-D.
+    rows = normalised.reshape(n_samples, n_features).tolist()
 
     # The hash/loc/text fields are unused by compute_similarity_matrix
     # but the dataclass requires them; supply stable sentinels.
@@ -64,7 +66,7 @@ def _make_function_infos(
             text_for_embedding=f"def fixture_fn_{i}(): pass",
             text_hash=f"text_hash_{i}",
             ast_text=f"def fixture_fn_{i}(): pass",
-            embedding=normalised[i].tolist(),
+            embedding=rows[i],
         )
         for i in range(n_samples)
     ]
@@ -89,6 +91,6 @@ def test_cpu_similarity_matrix_entries_in_unit_interval() -> None:
     """Cosine similarity on L2-normalised rows is in [-1, 1]."""
     funcs = _make_function_infos()
     matrix = compute_similarity_matrix_cpu(funcs)
-    off_diag = matrix[~np.eye(matrix.shape[0], dtype=bool)]
+    off_diag = matrix[~np.eye(len(matrix), dtype=bool)]
     assert float(off_diag.min()) >= -1.0 - 1e-5
     assert float(off_diag.max()) <= 1.0 + 1e-5

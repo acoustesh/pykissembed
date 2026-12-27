@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
+from pykissembed._typed_json import is_json_list
 from pykissembed.similarity import embeddings
 from pykissembed.similarity.constants import VOYAGE_CODE_MODEL
 from pykissembed.similarity.embeddings import (
@@ -21,8 +22,8 @@ class _Response:
     """Minimal requests response double used by the Voyage transport tests."""
 
     def __init__(self, payload: object, status_code: int = 200) -> None:
-        self.payload = payload
-        self.status_code = status_code
+        self.payload: object = payload
+        self.status_code: int = status_code
 
     def raise_for_status(self) -> None:
         if self.status_code < 400:
@@ -126,7 +127,7 @@ def test_voyage_request_uses_official_rest_contract_and_input_order(
         ({"data": [{"embedding": [1.0]}]}, "invalid embedding index"),
         ({"data": [{"index": True, "embedding": [1.0]}]}, "invalid embedding index"),
         ({"data": [{"index": 1, "embedding": [1.0]}]}, "invalid embedding index"),
-        ({"data": [{"index": 0, "embedding": []}]}, "invalid embedding"),
+        ({"data": [{"index": 0, "embedding": list[float]()}]}, "invalid embedding"),
         ({"data": [{"index": 0, "embedding": (1.0,)}]}, "invalid embedding"),
         ({"data": [{"index": 0, "embedding": [True]}]}, "non-numeric embedding"),
         ({"data": [{"index": 0, "embedding": ["1.0"]}]}, "non-numeric embedding"),
@@ -137,7 +138,7 @@ def test_voyage_request_uses_official_rest_contract_and_input_order(
 def test_voyage_response_rejects_malformed_payloads(payload: object, message: str) -> None:
     """Malformed envelopes, indices, and vectors fail before reaching the cache."""
     with pytest.raises(ValueError, match=message):
-        _parse_voyage_response(payload, 1)
+        _ = _parse_voyage_response(payload, 1)
 
 
 def test_voyage_response_rejects_duplicate_indices() -> None:
@@ -150,7 +151,7 @@ def test_voyage_response_rejects_duplicate_indices() -> None:
     }
 
     with pytest.raises(ValueError, match="duplicate embedding indices"):
-        _parse_voyage_response(payload, 2)
+        _ = _parse_voyage_response(payload, 2)
 
 
 def test_voyage_response_rejects_inconsistent_vector_dimensions() -> None:
@@ -163,7 +164,7 @@ def test_voyage_response_rejects_inconsistent_vector_dimensions() -> None:
     }
 
     with pytest.raises(ValueError, match="inconsistent dimensions"):
-        _parse_voyage_response(payload, 2)
+        _ = _parse_voyage_response(payload, 2)
 
 
 @pytest.mark.parametrize("status_code", [429, 500, 503])
@@ -242,15 +243,14 @@ def test_voyage_does_not_retry_terminal_or_malformed_responses(
         calls += 1
         return failure
 
+    def fake_sleep(_delay: float) -> None:
+        pytest.fail("terminal Voyage failure was retried")
+
     monkeypatch.setattr(requests, "post", fake_post)
-    monkeypatch.setattr(
-        embeddings,
-        "time",
-        SimpleNamespace(sleep=lambda _delay: pytest.fail("terminal Voyage failure was retried")),
-    )
+    monkeypatch.setattr(embeddings, "time", SimpleNamespace(sleep=fake_sleep))
 
     with pytest.raises((requests.exceptions.HTTPError, ValueError)):
-        embeddings.get_embeddings_batch(["text"], provider="voyage", max_retries=3)
+        _ = embeddings.get_embeddings_batch(["text"], provider="voyage", max_retries=3)
     assert calls == 1
 
 
@@ -269,7 +269,7 @@ def test_voyage_preserves_existing_batch_size(
     ) -> _Response:
         del headers, timeout
         texts = json["input"]
-        assert isinstance(texts, list)
+        assert is_json_list(texts)
         assert all(isinstance(text, str) for text in texts)
         batch_sizes.append(len(texts))
         return _Response(_success_payload([text for text in texts if isinstance(text, str)]))

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import re
 from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
 
+from pykissembed._typed_json import is_json_list, is_json_object, load_json
 from pykissembed.vscode_settings import sync_vscode_launch, sync_vscode_settings
 
 if TYPE_CHECKING:
@@ -33,11 +33,28 @@ def _tolerant_load(text: str) -> dict[str, object]:
     no_line_comments = re.sub(r"//[^\n]*", "", text)
     no_block_comments = re.sub(r"/\*.*?\*/", "", no_line_comments, flags=re.DOTALL)
     no_trailing_commas = re.sub(r",(\s*[}\]])", r"\1", no_block_comments)
-    parsed: object = json.loads(no_trailing_commas)
-    if not isinstance(parsed, dict) or not all(isinstance(key, str) for key in parsed):
+    parsed = load_json(no_trailing_commas)
+    if not is_json_object(parsed):
         msg = "VS Code settings must be a JSON object with string keys"
         raise ValueError(msg)
-    return {key: value for key, value in parsed.items() if isinstance(key, str)}
+    return parsed
+
+
+def _config_names(text: str) -> list[object]:
+    """Read the name of every debug configuration in *text*, a ``launch.json``.
+
+    Returns
+    -------
+    list[object]
+        Configuration names, in file order.
+    """
+    configs = _tolerant_load(text)["configurations"]
+    assert is_json_list(configs)
+    names: list[object] = []
+    for config in configs:
+        assert is_json_object(config)
+        names.append(config["name"])
+    return names
 
 
 class TestCreatesFile:
@@ -61,7 +78,7 @@ class TestCreatesFile:
         """.vscode/ exists but has no settings.json -> file is created."""
         (tmp_path / ".vscode").mkdir()
 
-        sync_vscode_settings(tmp_path, force=False)
+        _ = sync_vscode_settings(tmp_path, force=False)
 
         settings_path = tmp_path / ".vscode" / "settings.json"
         data = _tolerant_load(settings_path.read_text())
@@ -88,7 +105,7 @@ class TestInsertsMissingKeys:
             }
             """,
         )
-        settings_path.write_text(original)
+        _ = settings_path.write_text(original)
 
         messages = sync_vscode_settings(tmp_path, force=False)
 
@@ -119,7 +136,7 @@ class TestAlreadyInSync:
             }
             """,
         )
-        settings_path.write_text(original)
+        _ = settings_path.write_text(original)
 
         messages = sync_vscode_settings(tmp_path, force=False)
 
@@ -144,7 +161,7 @@ class TestConflictingValues:
             }
             """,
         )
-        settings_path.write_text(original)
+        _ = settings_path.write_text(original)
         return settings_path
 
     def test_conflict_without_force_leaves_file_untouched(self, tmp_path: Path) -> None:
@@ -161,7 +178,7 @@ class TestConflictingValues:
         """--force -> conflicting keys are overwritten, unrelated keys survive."""
         settings_path = self._write_conflicting(tmp_path)
 
-        sync_vscode_settings(tmp_path, force=True)
+        _ = sync_vscode_settings(tmp_path, force=True)
 
         text = settings_path.read_text()
         assert '"foo": "bar"' in text
@@ -185,13 +202,14 @@ class TestLegacyGeneratedArgs:
         vscode_dir = tmp_path / ".vscode"
         vscode_dir.mkdir()
         settings_path = vscode_dir / "settings.json"
-        settings_path.write_text(
+        text = (
             "{\n"
             '  "editor.formatOnSave": true,\n'
             f'  "python.testing.pytestArgs": {legacy_args},\n'
             '  "python.testing.pytestEnabled": true\n'
-            "}\n",
+            "}\n"
         )
+        _ = settings_path.write_text(text)
         return settings_path
 
     @pytest.mark.parametrize("legacy_args", _LEGACY_ARGS)
@@ -212,7 +230,7 @@ class TestLegacyGeneratedArgs:
         """Forced sync migrates pytest args while preserving unrelated settings."""
         settings_path = self._write_legacy_settings(tmp_path, legacy_args)
 
-        sync_vscode_settings(tmp_path, force=True)
+        _ = sync_vscode_settings(tmp_path, force=True)
 
         data = _tolerant_load(settings_path.read_text())
         assert data["python.testing.pytestArgs"] == _DESIRED_ARGS
@@ -229,7 +247,7 @@ class TestUnparseableFile:
         vscode_dir.mkdir()
         settings_path = vscode_dir / "settings.json"
         original = "{ this is not valid json at all ["
-        settings_path.write_text(original)
+        _ = settings_path.write_text(original)
 
         messages = sync_vscode_settings(tmp_path, force=False)
 
@@ -243,12 +261,9 @@ class TestSyncLaunch:
     @staticmethod
     def test_creates_launch_file(tmp_path: Path) -> None:
         """A missing launch.json is created with all three configurations."""
-        sync_vscode_launch(tmp_path)
+        _ = sync_vscode_launch(tmp_path)
 
-        data = _tolerant_load((tmp_path / ".vscode" / "launch.json").read_text())
-        configs = data["configurations"]
-        assert isinstance(configs, list)
-        assert [c["name"] for c in configs] == [
+        assert _config_names((tmp_path / ".vscode" / "launch.json").read_text()) == [
             "Pytest: debug test",
             "pykissembed: all gates",
             "pykissembed: docstring and comment audits",
@@ -260,7 +275,7 @@ class TestSyncLaunch:
         vscode_dir = tmp_path / ".vscode"
         vscode_dir.mkdir()
         launch_path = vscode_dir / "launch.json"
-        launch_path.write_text(
+        _ = launch_path.write_text(
             dedent(
                 """\
                 {
@@ -275,16 +290,14 @@ class TestSyncLaunch:
             )
         )
 
-        sync_vscode_launch(tmp_path)
+        _ = sync_vscode_launch(tmp_path)
         merged = launch_path.read_text()
-        sync_vscode_launch(tmp_path)
+        _ = sync_vscode_launch(tmp_path)
 
         assert launch_path.read_text() == merged
         assert "// keep me" in merged
-        configs = _tolerant_load(merged)["configurations"]
-        assert isinstance(configs, list)
         # The existing debug-test config wins, so ours is not added.
-        assert [c["name"] for c in configs] == [
+        assert _config_names(merged) == [
             "pykissembed: all gates",
             "pykissembed: docstring and comment audits",
             "Mine",
@@ -296,7 +309,7 @@ class TestSyncLaunch:
         vscode_dir = tmp_path / ".vscode"
         vscode_dir.mkdir()
         launch_path = vscode_dir / "launch.json"
-        launch_path.write_text("{ nope [")
+        _ = launch_path.write_text("{ nope [")
 
         messages = sync_vscode_launch(tmp_path)
 

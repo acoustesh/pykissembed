@@ -786,8 +786,10 @@ def file_units(path: Path) -> tuple[Unit, ...]:
     parsed = analyse(source, path.suffix)
     if parsed.error_line is not None:
         warnings.warn(
-            f"pykissembed: {path}:{parsed.error_line} has syntax the TypeScript grammar "
-            "cannot read; measurements near it may be incomplete.",
+            (
+                f"pykissembed: {path}:{parsed.error_line} has syntax the TypeScript grammar "
+                "cannot read; measurements near it may be incomplete."
+            ),
             UserWarning,
             stacklevel=2,
         )

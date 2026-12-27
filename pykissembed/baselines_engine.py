@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, TypedDict, TypeGuard
 from filelock import FileLock
 from jsonschema import Draft7Validator
 
+from pykissembed._typed_json import is_json_list, is_json_object, load_json
+
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Mapping, Sequence
 
@@ -61,8 +63,8 @@ def _load_validator() -> Validator:
     schema_text = (
         resources.files("pykissembed.schemas").joinpath("baselines.v1.json").read_text("utf-8")
     )
-    schema: object = json.loads(schema_text)
-    if not isinstance(schema, dict):
+    schema = load_json(schema_text)
+    if not is_json_object(schema):
         msg = "baselines.v1.json must contain a JSON object"
         raise TypeError(msg)
     return Draft7Validator(schema)
@@ -97,6 +99,33 @@ class V1Envelope(TypedDict):
     data: dict[str, JsonValue]
 
 
+def is_baseline_data(value: object) -> TypeGuard[dict[str, JsonValue]]:
+    """Return whether *value* is a JSON object, checked down to its leaves.
+
+    Parameters
+    ----------
+    value : object
+        Decoded JSON to validate.
+
+    Returns
+    -------
+    bool
+        ``True`` for every JSON object; ``False`` for any other JSON value.
+    """
+    if not is_json_object(value):
+        return False
+    pending: list[object] = [value]
+    while pending:
+        item = pending.pop()
+        if is_json_object(item):
+            pending.extend(item.values())
+        elif is_json_list(item):
+            pending.extend(item)
+        elif item is not None and not isinstance(item, (str, int, float)):
+            return False
+    return True
+
+
 def is_v1_envelope(value: object) -> TypeGuard[V1Envelope]:
     """Return ``True`` if *value* is a valid v1 envelope.
 
@@ -111,7 +140,7 @@ def is_v1_envelope(value: object) -> TypeGuard[V1Envelope]:
         ``True`` if *value* is a dict with a matching ``schema_version``,
         a string ``kind``, and a dict ``data``; ``False`` otherwise.
     """
-    if not isinstance(value, dict):
+    if not is_json_object(value):
         return False
     version: object = value.get("schema_version")
     return (
@@ -149,18 +178,18 @@ def load_envelope(path: Path, kind: str) -> BaselineEnvelope:
         return BaselineEnvelope(kind=kind, data={}, path=path)
 
     with path.open(encoding="utf-8") as f:
-        raw: object = json.load(f)
+        raw = load_json(f.read())
+    payload: dict[str, JsonValue] = raw if is_baseline_data(raw) else {}
 
     # A malformed envelope must fail validation here; migrating it as v0
     # would nest it inside a new envelope and hide the corruption.
-    if isinstance(raw, dict) and "schema_version" in raw and "kind" in raw and "data" in raw:
-        _load_validator().validate(raw)
+    if "schema_version" in payload and "kind" in payload and "data" in payload:
+        _load_validator().validate(payload)
 
-    if is_v1_envelope(raw):
-        return BaselineEnvelope(kind=raw["kind"], data=raw["data"], path=path)
+    if is_v1_envelope(payload):
+        return BaselineEnvelope(kind=payload["kind"], data=payload["data"], path=path)
 
-    data = {str(key): value for key, value in raw.items()} if isinstance(raw, dict) else {}
-    envelope = BaselineEnvelope(kind=kind, data=data, path=path)
+    envelope = BaselineEnvelope(kind=kind, data=payload, path=path)
     # Persist the migration so later loads take the v1 path.
     save_envelope(path, envelope)
     return envelope
@@ -338,20 +367,16 @@ def _numeric_entries(data: Mapping[str, object], key: str) -> Iterator[tuple[str
     Yields
     ------
     tuple[str, int | float]
-        Entries with a string name and a non-bool numeric value; everything
-        else in the sub-map is skipped, and a missing or non-mapping *key*
+        Entries with a non-bool numeric value; everything else in the sub-map
+        is skipped, and a *key* that is missing or not a string-keyed mapping
         yields nothing.
     """
     raw = data.get(key)
-    if not isinstance(raw, dict):
+    if not is_json_object(raw):
         return
     for entry_key, entry_value in raw.items():
         # bool is a subclass of int; a True baseline is corruption, not data.
-        if (
-            isinstance(entry_key, str)
-            and isinstance(entry_value, (int, float))
-            and not isinstance(entry_value, bool)
-        ):
+        if isinstance(entry_value, (int, float)) and not isinstance(entry_value, bool):
             yield entry_key, entry_value
 
 

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
+from pykissembed._typed_json import is_json_list
 from pykissembed.similarity.constants import (
     DEFAULT_REFACTOR_INDEX_THRESHOLD,
     DEFAULT_REFACTOR_INDEX_TOP_N,
@@ -36,6 +37,7 @@ from pykissembed.similarity.storage import (
     REGISTRY,
     HashType,
     ProviderEntry,
+    get_content_hash,
     load_provider_embeddings,
     save_baselines,
 )
@@ -120,7 +122,7 @@ def _load_cached_embeddings(
     uncached: list[FunctionInfo] = []
     for func in functions:
         # Use provider-specific hash field (text_hash for Text/Combined, hash for AST)
-        content_hash = getattr(func, provider.hash_field)
+        content_hash = get_content_hash(func, provider.hash_field)
         cached = get_cached_embedding(baselines, content_hash, provider.cache_key)
         if cached is not None:
             func.embedding = cached
@@ -722,8 +724,8 @@ def _jina_uncached(
     return [
         func
         for func in functions
-        if query_cache.get(getattr(func, hash_field)) is None
-        or passage_cache.get(getattr(func, hash_field)) is None
+        if query_cache.get(get_content_hash(func, hash_field)) is None
+        or passage_cache.get(get_content_hash(func, hash_field)) is None
     ]
 
 
@@ -792,7 +794,7 @@ def _find_matrix_violations(
             func_b = functions[j]
             if is_excluded_pair(func_a, func_b, efp, efnp, class_function_proximity):
                 continue
-            score = float(similarity[i, j])
+            score = similarity.item(i, j)
             edges.append((func_a, func_b, score))
             if score >= threshold_pair:
                 pair_violations.append(_format_pair_violation(func_a, func_b, score))
@@ -1038,12 +1040,12 @@ def _extract_excluded_pairs(config: dict[str, object], key: str) -> list[list[st
         If the excluded pairs data is not ``list[list[str]]``.
     """
     raw_pairs = config.get(key, [])
-    if not isinstance(raw_pairs, list):
+    if not is_json_list(raw_pairs):
         msg = f"config['{key}'] must be a list"
         raise TypeError(msg)
     pairs: list[list[str]] = []
     for pair in raw_pairs:
-        if not isinstance(pair, list):
+        if not is_json_list(pair):
             msg = f"config['{key}'] entries must be list[str]"
             raise TypeError(msg)
         # Collect into a new list rather than relabelling `pair`: the copy is

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from pykissembed import lang_ts
+from pykissembed._typed_json import is_json_list
 from pykissembed.baselines_engine import (
     BaselineEnvelope,
     locked_envelope,
@@ -227,7 +228,7 @@ def _get_cc(file_path: Path) -> list[tuple[str, int, int]]:
         raw_blocks_raw = cc_visit_fn(source)
     except SyntaxError:
         return []
-    if not isinstance(raw_blocks_raw, list):
+    if not is_json_list(raw_blocks_raw):
         return []
     out: list[tuple[str, int, int]] = []
     for block in raw_blocks_raw:
@@ -268,7 +269,7 @@ def _get_cog(file_path: Path) -> list[tuple[str, int, int]]:
     except AnalyzerError:  # pragma: no cover — third-party analyzer boundary
         return []
     functions = getattr(result, "functions", None)
-    if not isinstance(functions, list):
+    if not is_json_list(functions):
         return []
     out: list[tuple[str, int, int]] = []
     for f in functions:
@@ -746,8 +747,10 @@ class TestWrapperProliferation:
                 for candidate in violations
             )
             pytest.fail(
-                "Wrapper proliferation violations "
-                f"(maximum {config.wrapper_max_call_sites} call site(s)):\n{details}",
+                (
+                    "Wrapper proliferation violations "
+                    f"(maximum {config.wrapper_max_call_sites} call site(s)):\n{details}"
+                ),
                 pytrace=False,
             )
 

@@ -32,4 +32,4 @@ class TestParseToolJson:
     def test_no_document_raises() -> None:
         """Output without any JSON document still raises."""
         with pytest.raises(json.JSONDecodeError):
-            parse_tool_json("[cuml.accel] Warning: x\n")
+            _ = parse_tool_json("[cuml.accel] Warning: x\n")

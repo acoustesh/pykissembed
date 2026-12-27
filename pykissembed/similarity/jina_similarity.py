@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import numpy.typing as npt
 
+from pykissembed.similarity.storage import get_content_hash
+
 if TYPE_CHECKING:
     from pykissembed.similarity.types import FunctionInfo
 
@@ -76,7 +78,7 @@ def _stacked(
     """
     # A missing hash contributes a zero row so row i always maps to functions[i].
     rows = [
-        vec if (vec := cache.get(getattr(func, hash_field))) is not None else [0.0] * dim
+        vec if (vec := cache.get(get_content_hash(func, hash_field))) is not None else [0.0] * dim
         for func in functions
     ]
     return np.array(rows, dtype=np.float32) if rows else np.zeros((0, dim), dtype=np.float32)
@@ -97,7 +99,7 @@ def _row_normalize(matrix: Float32Array) -> Float32Array:
     """
     norms = np.linalg.norm(matrix, axis=1, keepdims=True).astype(np.float32)
     # Replace zero norms with 1 to avoid divide-by-zero; zero rows stay zero.
-    norms = np.where(norms == 0, np.float32(1.0), norms).astype(np.float32)
+    norms = np.where(np.equal(norms, 0), np.float32(1.0), norms).astype(np.float32)
     return matrix / norms
 
 

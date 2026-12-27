@@ -44,7 +44,7 @@ class TestCoerceStrList:
     def test_list_with_non_string_raises() -> None:
         """A list containing non-strings raises TypeError."""
         with pytest.raises(TypeError, match="paths"):
-            _coerce_str_list(["src", 42], key="paths")
+            _ = _coerce_str_list(["src", 42], key="paths")
 
 
 class TestWrapperProliferationConfig:
@@ -57,7 +57,7 @@ class TestWrapperProliferationConfig:
             "pkg/*.py:Adapter.*"
         ]
         with pytest.raises(TypeError, match="wrapper_exclude"):
-            _require_str_list("pkg/*.py:Adapter.*", key="wrapper_exclude")
+            _ = _require_str_list("pkg/*.py:Adapter.*", key="wrapper_exclude")
 
     @staticmethod
     def test_requires_nonnegative_call_site_threshold() -> None:
@@ -65,7 +65,7 @@ class TestWrapperProliferationConfig:
         assert _require_nonnegative_int(1, key="wrapper_max_call_sites") == 1
         for invalid in (-1, True, "1"):
             with pytest.raises(TypeError, match="wrapper_max_call_sites"):
-                _require_nonnegative_int(invalid, key="wrapper_max_call_sites")
+                _ = _require_nonnegative_int(invalid, key="wrapper_max_call_sites")
 
 
 class TestLoadConfig:
@@ -74,7 +74,7 @@ class TestLoadConfig:
     @staticmethod
     def test_loads_from_pyproject(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A pyproject.toml with [tool.pykissembed] loads correctly."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 """
                 [tool.pykissembed]
@@ -103,7 +103,7 @@ class TestLoadConfig:
     @staticmethod
     def test_defaults_when_no_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A pyproject.toml without [tool.pykissembed] gives sensible defaults."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 """
                 [project]
@@ -128,7 +128,7 @@ class TestLoadConfig:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """An unrecognised mode falls back to 'ratchet'."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 """
                 [tool.pykissembed]
@@ -159,7 +159,7 @@ class TestLoadConfig:
         message: str,
     ) -> None:
         """Wrapper-policy keys reject invalid TOML values during config loading."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 f"""
                 [tool.pykissembed]
@@ -173,7 +173,7 @@ class TestLoadConfig:
         monkeypatch.chdir(tmp_path)
 
         with pytest.raises(TypeError, match=message):
-            load_config()
+            _ = load_config()
 
 
 class TestAutoDetect:
@@ -209,7 +209,7 @@ class TestIncludeNotebooks:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """include_notebooks defaults to False (notebooks excluded)."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 """
                 [tool.pykissembed]
@@ -229,7 +229,7 @@ class TestIncludeNotebooks:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """include_notebooks = true loads as True."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 """
                 [tool.pykissembed]
@@ -254,7 +254,7 @@ class TestCachedOnly:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Cloud population is the default when cached_only is omitted."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 """
                 [tool.pykissembed]
@@ -274,7 +274,7 @@ class TestCachedOnly:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """cached_only = true enables cache-only similarity checks."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             dedent(
                 """
                 [tool.pykissembed]
@@ -295,7 +295,7 @@ class TestCachedOnly:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """cached_only = false explicitly permits cloud auto-population."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["src"]\ncached_only = false\n',
             encoding="utf-8",
         )
@@ -312,7 +312,7 @@ class TestCachedOnly:
         value: str,
     ) -> None:
         """Only the TOML boolean false is accepted as cloud-population consent."""
-        (tmp_path / "pyproject.toml").write_text(
+        _ = (tmp_path / "pyproject.toml").write_text(
             f'[tool.pykissembed]\npaths = ["src"]\ncached_only = {value}\n',
             encoding="utf-8",
         )
@@ -320,7 +320,7 @@ class TestCachedOnly:
         monkeypatch.chdir(tmp_path)
 
         with pytest.raises(TypeError, match=r"cached_only.*boolean"):
-            load_config()
+            _ = load_config()
 
 
 class TestIterPyFiles:
@@ -329,8 +329,8 @@ class TestIterPyFiles:
     @staticmethod
     def test_iter_py_files_skips_ipynb(tmp_path: Path) -> None:
         """iter_py_files() only yields .py files, never .ipynb."""
-        (tmp_path / "real_module.py").write_text("x = 1\n", encoding="utf-8")
-        (tmp_path / "notebook.ipynb").write_text("{}", encoding="utf-8")
+        _ = (tmp_path / "real_module.py").write_text("x = 1\n", encoding="utf-8")
+        _ = (tmp_path / "notebook.ipynb").write_text("{}", encoding="utf-8")
         files = sorted(p.name for p in iter_py_files(tmp_path))
         assert files == ["real_module.py"]
 
@@ -339,8 +339,8 @@ class TestIterPyFiles:
         """Hidden dirs (e.g. agent worktrees) are skipped, but a hidden base is not."""
         base = tmp_path / ".kilo" / "worktrees" / "wt"
         (base / ".claude" / "worktrees" / "copy").mkdir(parents=True)
-        (base / "real_module.py").write_text("x = 1\n", encoding="utf-8")
-        (base / ".claude" / "worktrees" / "copy" / "real_module.py").write_text(
+        _ = (base / "real_module.py").write_text("x = 1\n", encoding="utf-8")
+        _ = (base / ".claude" / "worktrees" / "copy" / "real_module.py").write_text(
             "x = 1\n",
             encoding="utf-8",
         )

@@ -23,6 +23,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from pykissembed._typed_json import is_json_object
 from pykissembed.plugin import (
     _CHECK_MODULES,
     _CHECK_STEMS,
@@ -90,7 +91,7 @@ def fake_checks_dir(tmp_path: Path) -> Path:
     d = tmp_path / "checks"
     d.mkdir()
     for stem in _CHECK_STEMS:
-        (d / f"{stem}.py").write_text("# stub\n", encoding="utf-8")
+        _ = (d / f"{stem}.py").write_text("# stub\n", encoding="utf-8")
     return d
 
 
@@ -196,7 +197,7 @@ class TestDecideInjection:
         every test class in the real module.
         """
         consumer_copy = tmp_path / "code_complexity.py"
-        consumer_copy.write_text("# consumer's own copy\n", encoding="utf-8")
+        _ = consumer_copy.write_text("# consumer's own copy\n", encoding="utf-8")
         cfg = _make_config(
             args=[
                 f"{consumer_copy}::TestDocstringCoverage::test_docstring_coverage",
@@ -214,7 +215,7 @@ class TestDecideInjection:
     ) -> None:
         """A class-only selector (no test method) is preserved too."""
         consumer_copy = tmp_path / "docstring_format.py"
-        consumer_copy.write_text("# consumer's own copy\n", encoding="utf-8")
+        _ = consumer_copy.write_text("# consumer's own copy\n", encoding="utf-8")
         cfg = _make_config(
             args=[f"{consumer_copy}::TestDocstringFormat"],
         )
@@ -365,8 +366,14 @@ class TestPluginEntryPoint:
     def test_plugin_registers_pytest11_entry() -> None:
         """``pyproject.toml`` still registers the plugin via ``pytest11``."""
         with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as f:
-            data = tomllib.load(f)
-        eps = data["project"]["entry-points"]["pytest11"]
+            data: object = tomllib.load(f)
+        assert is_json_object(data)
+        project = data["project"]
+        assert is_json_object(project)
+        entry_points = project["entry-points"]
+        assert is_json_object(entry_points)
+        eps = entry_points["pytest11"]
+        assert is_json_object(eps)
         assert "pykissembed" in eps
         assert eps["pykissembed"] == "pykissembed.plugin"
 
@@ -408,11 +415,11 @@ class TestSubprocessCollection:
         """The fixture applies default, TOML, and explicit CLI network policy."""
         consumer = tmp_path / "consumer"
         (consumer / "tests").mkdir(parents=True)
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             f'[tool.pykissembed]\npaths = ["."]\n{cached_only_setting}',
             encoding="utf-8",
         )
-        (consumer / "tests" / "test_cache_mode.py").write_text(
+        _ = (consumer / "tests" / "test_cache_mode.py").write_text(
             f"def test_effective_cache_mode(cached_only):\n    assert cached_only is {expected}\n",
             encoding="utf-8",
         )
@@ -446,11 +453,11 @@ class TestSubprocessCollection:
         """Cache-only and cloud opt-in cannot be supplied together."""
         consumer = tmp_path / "consumer"
         consumer.mkdir()
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )
-        (consumer / "test_sample.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
+        _ = (consumer / "test_sample.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
         repo = Path(__file__).resolve().parents[1]
         result = subprocess.run(
             [
@@ -482,18 +489,18 @@ class TestSubprocessCollection:
         consumer = tmp_path / "consumer"
         consumer.mkdir()
         (consumer / "tests").mkdir()
-        (consumer / "tests" / "test_user.py").write_text(
+        _ = (consumer / "tests" / "test_user.py").write_text(
             "def test_user_passes():\n    assert True\n",
             encoding="utf-8",
         )
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )
 
         repo = Path(__file__).resolve().parents[1]
         env = {
-            **__import__("os").environ,
+            **os.environ,
             "PYTHONPATH": str(repo),
         }
         result = subprocess.run(
@@ -536,7 +543,7 @@ class TestSubprocessCollection:
         """``--pykissembed-all`` collects every check module, even on bare pytest."""
         consumer = tmp_path / "consumer"
         consumer.mkdir()
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )
@@ -581,7 +588,7 @@ class TestSubprocessCollection:
         """
         consumer = tmp_path / "consumer"
         consumer.mkdir()
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )
@@ -629,7 +636,7 @@ class TestSubprocessCollection:
         """
         consumer = tmp_path / "consumer"
         consumer.mkdir()
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )
@@ -669,7 +676,7 @@ class TestSubprocessCollection:
         """
         consumer = tmp_path / "consumer"
         consumer.mkdir()
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )
@@ -743,11 +750,11 @@ class TestSubprocessCollection:
         repo = Path(__file__).resolve().parents[1]
         consumer = tmp_path / "consumer"
         (consumer / "tests").mkdir(parents=True)
-        shutil.copyfile(
+        _ = shutil.copyfile(
             repo / "tests" / "fixtures" / "sample_repo" / "tests" / "code_complexity.py",
             consumer / "tests" / "code_complexity.py",
         )
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )
@@ -810,11 +817,11 @@ class TestMixedRunDeselection:
         """
         consumer = tmp_path / "consumer"
         (consumer / "tests").mkdir(parents=True)
-        (consumer / "tests" / "test_user.py").write_text(
+        _ = (consumer / "tests" / "test_user.py").write_text(
             "def test_user_passes():\n    assert True\n",
             encoding="utf-8",
         )
-        (consumer / "pyproject.toml").write_text(
+        _ = (consumer / "pyproject.toml").write_text(
             '[tool.pykissembed]\npaths = ["."]\n',
             encoding="utf-8",
         )

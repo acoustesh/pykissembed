@@ -16,10 +16,13 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import override
 
 from filelock import FileLock
+
+from pykissembed._typed_json import is_json_list, is_json_object
 
 _PACKAGE = Path(__file__).parent / "eslint"
 _PACKAGE_FILES = ("package.json", "package-lock.json", "run.mjs")
@@ -101,7 +104,7 @@ def _check_node_version(node: str) -> None:
     """
     raw = subprocess.run([node, "--version"], capture_output=True, text=True, check=False).stdout
     # `node --version` prints e.g. "v24.22.1"; compare its first three numbers.
-    version = tuple(int(part) for part in re.findall(r"\d+", raw)[:3])
+    version = tuple(int(part[0]) for part in islice(re.finditer(r"\d+", raw), 3))
     supported = version >= _NODE_FLOOR or (version[:1] == (22,) and version >= _NODE_22_FLOOR)
     if not supported:
         msg = f"pykissembed's TypeScript gates need Node.js ^22.22.2 or >=24.15.0; found {raw.strip()}."
@@ -232,6 +235,30 @@ def typescript_project(base_dir: Path, root: Path) -> Path:
     raise ToolchainError(msg)
 
 
+def _position(value: object) -> int:
+    """Return a line or column number from ESLint's decoded findings.
+
+    Parameters
+    ----------
+    value : object
+        Decoded JSON value.
+
+    Returns
+    -------
+    int
+        The position, converted by ``int``.
+
+    Raises
+    ------
+    TypeError
+        If *value* is neither a number nor a string.
+    """
+    if not isinstance(value, int | float | str):
+        msg = f"ESLint reported {value!r} as a line or column number"
+        raise TypeError(msg)
+    return int(value)
+
+
 def run_eslint(
     preset: str, files: list[Path], *, root: Path, rules: dict[str, object]
 ) -> list[Diagnostic]:
@@ -276,19 +303,19 @@ def run_eslint(
         findings: object = json.loads(result.stdout) if result.returncode == 0 else None
     except json.JSONDecodeError:
         findings = None
-    if not isinstance(findings, list):
+    if not is_json_list(findings):
         msg = f"ESLint ({preset}) failed:\n{(result.stderr or result.stdout).strip()[-2000:]}"
         raise ToolchainError(msg)
     return [
         Diagnostic(
             _relative(str(item["file"]), root),
-            int(item["line"]),
-            int(item["column"]),
+            _position(item["line"]),
+            _position(item["column"]),
             str(item["rule"]),
             str(item["message"]),
         )
         for item in findings
-        if isinstance(item, dict)
+        if is_json_object(item)
     ]
 
 

@@ -92,9 +92,16 @@ jobs:
             pip install ./pykissembed_cloud
           fi
 
+      # Seeding overwrites every baseline with what this commit measures, so do it
+      # only when none of these is committed. A missing lint_typecheck.json alone means
+      # that the project accepts no lint or type findings.
       - name: Init baselines (first run only)
         run: |
-          if [ ! -f tests/baselines/lint_typecheck.json ]; then
+          seeded=false
+          for kind in lint_typecheck complexity comment_density docstring_format; do
+            if [ -f "tests/baselines/$kind.json" ]; then seeded=true; fi
+          done
+          if [ "$seeded" = false ]; then
             pytest --update-baselines || true
           fi
 

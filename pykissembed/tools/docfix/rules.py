@@ -35,13 +35,15 @@ from pykissembed.tools.docfix.structure import (
     reorder_sections,
 )
 
+_NO_NAMES: frozenset[str] = frozenset()
+
 
 def fix_docstring(
     text: str,
     facts: Facts | None,
     selected: frozenset[str],
     *,
-    extra_documented: frozenset[str] = frozenset(),
+    extra_documented: frozenset[str] = _NO_NAMES,
     width: int = 88,
 ) -> Outcome:
     """Check one docstring and apply every selected deterministic fix.

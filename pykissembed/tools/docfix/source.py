@@ -18,6 +18,7 @@ import tokenize
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from pykissembed._typed_json import is_json_list
 from pykissembed.checks.lint_typecheck import parse_tool_json
 from pykissembed.tools.docfix.common import prose_words
 from pykissembed.tools.docfix.model import trim_trailing
@@ -34,6 +35,7 @@ type Owner = ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 _RUFF_OUTSIDE_RULES = "D201,D202,D203,D204,D211"
 # Ruff's exit status for a configuration or usage error.
 _RUFF_ERROR_EXIT = 2
+_NO_OWNERS: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,7 +185,11 @@ def locate(source: str, tree: ast.Module) -> list[Slot]:
         first = owner.body[0]
         doc = ast.get_docstring(owner, clean=False)
         # A decorated first statement starts at its first decorator line.
-        decorators = getattr(first, "decorator_list", [])
+        decorators = (
+            first.decorator_list
+            if isinstance(first, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+            else []
+        )
         row = min([first.lineno, *(d.lineno for d in decorators)]) if doc is None else first.lineno
         col = _char_col(source, starts, row, first.col_offset)
         line_head = source[starts[row - 1] : starts[row - 1] + col]
@@ -328,7 +334,7 @@ def code_fingerprint(source: str) -> str:
     return ast.dump(tree)
 
 
-def code_skeleton(source: str, inserted: frozenset[int] = frozenset()) -> str:
+def code_skeleton(source: str, inserted: frozenset[int] = _NO_OWNERS) -> str:
     """Return *source* with its docstring tokens cut out.
 
     Parameters
@@ -546,7 +552,7 @@ class Ruff:
             parsed: object = parse_tool_json(result.stdout)
         except json.JSONDecodeError:
             return None
-        return len(parsed) if isinstance(parsed, list) else None
+        return len(parsed) if is_json_list(parsed) else None
 
 
 def apply_edits(source: str, edits: Sequence[Edit]) -> str:

@@ -7,7 +7,6 @@ package index for ordinary non-workspace dependencies.
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 import subprocess
@@ -19,6 +18,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+
+from pykissembed._typed_json import is_json_object, load_json
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLOUD_ENTRY_POINTS = {
@@ -92,7 +93,7 @@ def _build_wheels(destination: Path) -> None:
     """Build core and cloud wheels into *destination*."""
     destination.mkdir(parents=True, exist_ok=True)
     for source in (REPO_ROOT, REPO_ROOT / "pykissembed_cloud"):
-        subprocess.run(
+        _ = subprocess.run(
             [_require_uv(), "build", "--wheel", "--out-dir", str(destination), str(source)],
             cwd=REPO_ROOT,
             check=True,
@@ -129,7 +130,7 @@ def _make_consumer_project(tmp_path: Path, find_links: Path, extra: str | None) 
         venv = ".venv"
         """,
     )
-    (project / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    _ = (project / "pyproject.toml").write_text(pyproject, encoding="utf-8")
     return project
 
 
@@ -187,7 +188,7 @@ def _run_metadata_probe(venv_python: Path) -> tuple[set[str], dict[str, str], se
 def _run_typecheck_probe(project: Path, venv_python: Path) -> None:
     """Require installed core and cloud packages to expose their inline types."""
     probe = project / "typing_probe.py"
-    probe.write_text(
+    _ = probe.write_text(
         textwrap.dedent(
             """
             import pykissembed_cloud
@@ -206,7 +207,8 @@ def _run_typecheck_probe(project: Path, venv_python: Path) -> None:
         text=True,
         check=False,
     )
-    report = json.loads(result.stdout)
+    report = load_json(result.stdout)
+    assert is_json_object(report), result.stdout
     assert report["generalDiagnostics"] == [], result.stdout
     assert result.returncode == 0, result.stderr
 
@@ -218,14 +220,14 @@ def test_isolated_install_is_cloud_only(tmp_path: Path, extra: str | None) -> No
     wheels = tmp_path / "wheels"
     _build_wheels(wheels)
     consumer = _make_consumer_project(tmp_path, wheels, extra)
-    subprocess.run(
+    _ = subprocess.run(
         [_require_uv(), "sync", "--no-dev"],
         cwd=consumer,
         check=True,
     )
 
     consumer_python = _consumer_python(consumer)
-    subprocess.run(
+    _ = subprocess.run(
         [_require_uv(), "pip", "check", "--python", str(consumer_python)],
         check=True,
     )
@@ -248,8 +250,12 @@ def test_isolated_install_is_cloud_only(tmp_path: Path, extra: str | None) -> No
 
 def test_extras_declared_in_pyproject() -> None:
     """Only the cloud extra and its all alias remain."""
-    data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    extras = data["project"]["optional-dependencies"]
+    data: object = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert is_json_object(data)
+    project = data["project"]
+    assert is_json_object(project)
+    extras = project["optional-dependencies"]
+    assert is_json_object(extras)
     assert extras["cloud"] == ["pykissembed-cloud"]
     assert extras["all"] == extras["cloud"]
     assert "local" not in extras
@@ -278,7 +284,7 @@ def test_isolated_install_exposes_inline_types(tmp_path: Path) -> None:
     wheels = tmp_path / "wheels"
     _build_wheels(wheels)
     consumer = _make_consumer_project(tmp_path, wheels, "cloud")
-    subprocess.run(
+    _ = subprocess.run(
         [_require_uv(), "sync", "--no-dev"],
         cwd=consumer,
         check=True,
@@ -291,12 +297,12 @@ def test_standalone_cloud_lock_is_current(tmp_path: Path) -> None:
     """The cloud package lock remains fresh outside root-workspace discovery."""
     source = REPO_ROOT / "pykissembed_cloud"
     project = tmp_path / "pykissembed_cloud"
-    shutil.copytree(
+    _ = shutil.copytree(
         source,
         project,
         ignore=shutil.ignore_patterns(".coverage", ".pytest_cache", ".ruff_cache"),
     )
-    subprocess.run(
+    _ = subprocess.run(
         [_require_uv(), "lock", "--check"],
         cwd=project,
         check=True,

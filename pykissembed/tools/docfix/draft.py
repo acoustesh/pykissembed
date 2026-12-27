@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from pykissembed._http_retry import is_retryable_http_error
+from pykissembed._typed_json import is_json_list, is_json_object, load_json
 from pykissembed.baselines_engine import load_envelope
 from pykissembed.checks.jev_docstring_audit import (
     BASELINE_FILENAME,
@@ -37,7 +38,7 @@ from pykissembed.similarity.embeddings import requests_api
 
 if TYPE_CHECKING:
     import sqlite3
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from pykissembed.config import PyqtestConfig
@@ -89,7 +90,7 @@ def validate_drafts(payload: object, slots: list[str]) -> dict[str, str] | None:
         summary is not one period-terminated line.
     """
     # Extra keys would be prose nobody asked for; missing ones leave gaps.
-    if not isinstance(payload, dict) or set(payload) != set(slots):
+    if not is_json_object(payload) or set(payload) != set(slots):
         return None
     drafts: dict[str, str] = {}
     for slot in slots:
@@ -120,15 +121,15 @@ def _content(response: object) -> object:
     object
         The decoded message content, or ``None`` when absent or not JSON.
     """
-    choices = response.get("choices") if isinstance(response, dict) else None
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+    choices = response.get("choices") if is_json_object(response) else None
+    if not is_json_list(choices) or not choices or not is_json_object(choices[0]):
         return None
     message = choices[0].get("message")
-    content = message.get("content") if isinstance(message, dict) else None
+    content = message.get("content") if is_json_object(message) else None
     if not isinstance(content, str):
         return None
     try:
-        return json.loads(_FENCE.sub("", content.strip()))
+        return load_json(_FENCE.sub("", content.strip()))
     except json.JSONDecodeError:
         return None
 
@@ -163,9 +164,11 @@ class OpenRouterDrafter:
     def __post_init__(self) -> None:
         """Create the draft cache table next to the Jev responses."""
         _ = self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS docfix_drafts ("
-            "key TEXT PRIMARY KEY, model TEXT NOT NULL, response TEXT NOT NULL, "
-            "updated_at TEXT NOT NULL)"
+            (
+                "CREATE TABLE IF NOT EXISTS docfix_drafts ("
+                "key TEXT PRIMARY KEY, model TEXT NOT NULL, response TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL)"
+            ),
         )
         self.conn.commit()
 
@@ -184,16 +187,28 @@ class OpenRouterDrafter:
         dict[str, str] | None
             Drafts by slot id, or ``None`` when the reply is invalid, the
             request fails, or the call budget is spent.
+
+        Raises
+        ------
+        TypeError
+            If the connection returns rows in another form than plain tuples.
         """
         body = self._body(source, slots)
         key = compute_content_hash(canonical_json({"v": PROMPT_VERSION, "body": body}))
-        row = self.conn.execute(
+        fetchone: Callable[[], object] = self.conn.execute(
             "SELECT response FROM docfix_drafts WHERE key = ?", (key,)
-        ).fetchone()
+        ).fetchone
         # Cached replies are re-validated, so tightening the rules applies
         # retroactively without paying for new requests.
-        if row is not None:
-            return validate_drafts(json.loads(row[0]), slots)
+        match fetchone():
+            case None:
+                pass
+            case (str() | bytes() as cached,):
+                return validate_drafts(load_json(cached), slots)
+            case row:
+                # Never a miss: that would pay for the same draft again.
+                msg = f"unexpected cache row: {row!r}"
+                raise TypeError(msg)
         # Cache hits are free; only live requests count against the budget.
         if self.calls >= self.max_calls:
             return None

@@ -17,12 +17,12 @@ class _Transport:
     """Stand-in for the SDK's HTTP client; the real SDK closes it in ``Client.__del__``."""
 
     def __init__(self) -> None:
-        self.closed = False
+        self.closed: bool = False
 
 
 class _Models:
     def __init__(self, transport: _Transport) -> None:
-        self._transport = transport
+        self._transport: _Transport = transport
 
     def embed_content(self, *, model: str, contents: list[object], config: object) -> SimpleNamespace:
         _ = model, config
@@ -36,8 +36,8 @@ class _Models:
 
 class _Client:
     def __init__(self, **_kwargs: object) -> None:
-        self._transport = _Transport()
-        self.models = _Models(self._transport)
+        self._transport: _Transport = _Transport()
+        self.models: _Models = _Models(self._transport)
 
     def __del__(self) -> None:
         self._transport.closed = True

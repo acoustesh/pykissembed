@@ -620,7 +620,7 @@ class _FakeResponse:
         content : str
             Assistant message content.
         """
-        self.content = content
+        self.content: str = content
 
     @staticmethod
     def raise_for_status() -> None:

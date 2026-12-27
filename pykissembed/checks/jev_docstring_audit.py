@@ -199,10 +199,12 @@ Two rules that override the severity table above:
   defect and is graded on its merits."""
 
 _INSTRUCTIONS = (
-    "Grade the documentation of this function or class. Treat the code as "
-    "the source of truth and judge only the documentation, never the code "
-    "quality. Collect every Error, Inaccuracy, Omission and Deviation, rate "
-    "each on the severity scale, then pick the one matching level.\n\n"
+    (
+        "Grade the documentation of this function or class. Treat the code as "
+        "the source of truth and judge only the documentation, never the code "
+        "quality. Collect every Error, Inaccuracy, Omission and Deviation, rate "
+        "each on the severity scale, then pick the one matching level.\n\n"
+    )
     + _SECTION_GUIDANCE
     + "\n\n"
     + _ENTRY_SYNTAX_GUIDANCE
@@ -312,11 +314,13 @@ Validate optional content when it is present: an `@example` that would not
 compile, or an `@see` naming the wrong symbol, is a real defect."""
 
 _INSTRUCTIONS_TS = (
-    "Grade the TSDoc comment of this TypeScript or JavaScript function, method, "
-    "component or class. Treat the code as the source of truth and judge only "
-    "the documentation's content, never the code quality or the comment's tag "
-    "syntax. Collect every Error, Inaccuracy, Omission and Deviation, rate each "
-    "on the severity scale, then pick the one matching level.\n\n"
+    (
+        "Grade the TSDoc comment of this TypeScript or JavaScript function, method, "
+        "component or class. Treat the code as the source of truth and judge only "
+        "the documentation's content, never the code quality or the comment's tag "
+        "syntax. Collect every Error, Inaccuracy, Omission and Deviation, rate each "
+        "on the severity scale, then pick the one matching level.\n\n"
+    )
     + _TSDOC_GUIDANCE
     + "\n\n"
     + _TSDOC_SEVERITY_GUIDANCE

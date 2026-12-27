@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pykissembed._typed_json import is_json_list
 from pykissembed.jev import read_threshold
 from pykissembed.similarity import (
     CODESTRAL_AST_PROVIDER,
@@ -130,7 +131,7 @@ def _extract_str_list(config: dict[str, object], key: str) -> list[str]:
         If the value exists but is not a list of strings.
     """
     raw_value = config.get(key, [])
-    if not isinstance(raw_value, list):
+    if not is_json_list(raw_value):
         msg = f"config['{key}'] must be list[str]"
         raise TypeError(msg)
     validated: list[str] = []

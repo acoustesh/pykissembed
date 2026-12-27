@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 import pytest
 
+from pykissembed._typed_json import is_json_list, is_json_object
 from pykissembed.baselines_engine import (
     locked_envelope,
     read_int_map,
@@ -97,7 +98,7 @@ def _nested(record: Mapping[str, object], key: str) -> Mapping[str, object]:
         The nested mapping, or ``{}`` when absent or not an object.
     """
     value = record.get(key)
-    return {str(name): item for name, item in value.items()} if isinstance(value, dict) else {}
+    return value if is_json_object(value) else {}
 
 
 def _resolve_tool(name: str) -> str:
@@ -162,11 +163,11 @@ def run_ruff(paths: list[Path]) -> list[Mapping[str, object]]:
     if not result.stdout.strip():
         return []
     parsed: object = parse_tool_json(result.stdout)
-    if not isinstance(parsed, list):
+    if not is_json_list(parsed):
         return []
     # Keep only well-formed entries; a reshaped ruff release degrades to
     # "diagnostic dropped" rather than crashing the gate.
-    records: list[Mapping[str, object]] = [item for item in parsed if isinstance(item, dict)]
+    records: list[Mapping[str, object]] = [item for item in parsed if is_json_object(item)]
     return records
 
 
@@ -195,9 +196,11 @@ def parse_tool_json(stdout: str) -> object:
     offset = 0
     for line in stdout.splitlines(keepends=True):
         try:
-            return decoder.raw_decode(stdout, offset)[0]
+            document: tuple[object, int] = decoder.raw_decode(stdout, offset)
         except json.JSONDecodeError:
             offset += len(line)
+        else:
+            return document[0]
     msg = "no JSON document in tool output"
     raise json.JSONDecodeError(msg, stdout, 0)
 
@@ -242,13 +245,13 @@ def run_basedpyright(paths: list[Path]) -> list[Mapping[str, object]]:
     if not result.stdout.strip():
         return []
     parsed: object = parse_tool_json(result.stdout)
-    if not isinstance(parsed, dict):
+    if not is_json_object(parsed):
         return []
     diagnostics = parsed.get("generalDiagnostics", [])
-    if not isinstance(diagnostics, list):
+    if not is_json_list(diagnostics):
         return []
     records: list[Mapping[str, object]] = [
-        item for item in diagnostics if isinstance(item, dict)
+        item for item in diagnostics if is_json_object(item)
     ]
     skipped = () if include_notebooks() else (".ipynb",)
     return [record for record in records if not _text(record, "file").endswith(skipped)]

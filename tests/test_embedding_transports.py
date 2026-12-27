@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 import requests
 
+from pykissembed._typed_json import is_json_list
 from pykissembed.similarity import embeddings, populate_embeddings
 from pykissembed.similarity.types import FunctionInfo
 
@@ -21,8 +22,8 @@ class _Response:
     """Minimal requests response double."""
 
     def __init__(self, data: list[object], status_code: int = 200) -> None:
-        self.data = data
-        self.status_code = status_code
+        self.data: list[object] = data
+        self.status_code: int = status_code
 
     def raise_for_status(self) -> None:
         """Raise like requests for an error status.
@@ -77,8 +78,10 @@ def _stub_post(
     batches: list[list[str]] = []
 
     def post(_url: str, *, json: dict[str, object], **_kwargs: object) -> _Response:
-        texts = json["input"]
-        assert isinstance(texts, list)
+        sent = json["input"]
+        assert is_json_list(sent)
+        texts = [text for text in sent if isinstance(text, str)]
+        assert texts == sent
         batches.append(texts)
         return respond(str(json["model"]), texts)
 
@@ -95,9 +98,11 @@ def test_openrouter_normalizes_all_vector_components_to_float(
 ) -> None:
     """Integral JSON components remain valid in the live in-memory cache."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test-key-long-enough")
-    monkeypatch.setattr(
-        requests, "post", lambda *_args, **_kwargs: _Response([{"embedding": [0, 1.25, -2]}])
-    )
+
+    def post(*_args: object, **_kwargs: object) -> _Response:
+        return _Response([{"embedding": [0, 1.25, -2]}])
+
+    monkeypatch.setattr(requests, "post", post)
 
     result = embeddings.get_embeddings_batch(
         ["synthetic input"],
@@ -162,11 +167,13 @@ def test_wrong_vector_count_is_rejected_for_sdk_providers(
     monkeypatch: pytest.MonkeyPatch, provider: str, received: int
 ) -> None:
     """The shared loop checks the count for providers without their own check."""
-    monkeypatch.setattr(
-        embeddings,
-        "_build_provider_caller",
-        lambda *_args, **_kwargs: (lambda _texts: [[1.0]] * received, lambda _exc: False),
-    )
+
+    def build_caller(
+        *_args: object, **_kwargs: object
+    ) -> tuple[Callable[[list[str]], list[list[float]]], Callable[[Exception], bool]]:
+        return lambda _texts: [[1.0]] * received, lambda _exc: False
+
+    monkeypatch.setattr(embeddings, "_build_provider_caller", build_caller)
     with pytest.raises(ValueError, match=f"returned {received} embeddings for 2 inputs"):
         _ = embeddings.get_embeddings_batch(["a", "b"], provider=provider, max_retries=1)
 

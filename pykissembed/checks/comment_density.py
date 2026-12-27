@@ -7,23 +7,33 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from importlib import import_module
 from typing import TYPE_CHECKING
 
 import pytest
-from radon.raw import analyze
 
 from pykissembed import lang_ts
+from pykissembed._typed_json import is_json_object
 from pykissembed.baselines_engine import locked_envelope, read_float, save_envelope
 from pykissembed.config import get_config
 from pykissembed.paths import is_test_path, iter_source_files, warn_non_utf8
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
 DEFAULT_MIN_DENSITY = 5.0
 DEFAULT_MAX_DENSITY = 40.0
 SMALL_FUNCTION_THRESHOLD = 10  # code lines
+
+# radon ships no type stubs, so its entry point is loaded dynamically, as in
+# pykissembed.checks.code_complexity. radon is a required dependency: without
+# it this module fails to import instead of passing the gate.
+_analyze: object = getattr(import_module("radon.raw"), "analyze", None)
+if not callable(_analyze):
+    _msg = "radon.raw.analyze must be callable"
+    raise TypeError(_msg)
+analyze: Callable[..., object] = _analyze
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,18 +259,16 @@ def _read_per_file_bounds(data: Mapping[str, object]) -> dict[str, dict[str, flo
         File path -> bound name -> value, for well-formed entries only.
     """
     raw = data.get("per_file")
-    if not isinstance(raw, dict):
+    if not is_json_object(raw):
         return {}
     bounds: dict[str, dict[str, float]] = {}
     for path_key, entry in raw.items():
-        if not isinstance(path_key, str) or not isinstance(entry, dict):
+        if not is_json_object(entry):
             continue
         bounds[path_key] = {
             bound: float(number)
             for bound, number in entry.items()
-            if isinstance(bound, str)
-            and isinstance(number, (int, float))
-            and not isinstance(number, bool)
+            if isinstance(number, (int, float)) and not isinstance(number, bool)
         }
     return bounds
 

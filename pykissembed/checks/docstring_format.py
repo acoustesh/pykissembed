@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from pykissembed._typed_json import is_json_list, is_json_object
 from pykissembed.baselines_engine import locked_envelope, read_int_map, save_envelope
 from pykissembed.checks.lint_typecheck import parse_tool_json
 from pykissembed.config import get_config
@@ -110,11 +111,11 @@ def _run_ruff_docstring_check(target_dir: Path, *, root: Path) -> list[Docstring
     # every layer below re-validates shape defensively instead of trusting
     # the parsed structure — an upstream ruff version bump that reshapes a
     # field should degrade to "violation dropped", not crash the check.
-    if not isinstance(parsed_obj, list):
+    if not is_json_list(parsed_obj):
         return []
     violations: list[DocstringViolation] = []
     for item in parsed_obj:
-        if not isinstance(item, dict):
+        if not is_json_object(item):
             continue
         filename = item.get("filename")
         location_obj = item.get("location")
@@ -122,7 +123,7 @@ def _run_ruff_docstring_check(target_dir: Path, *, root: Path) -> list[Docstring
         message = item.get("message")
         if (
             not isinstance(filename, str)
-            or not isinstance(location_obj, dict)
+            or not is_json_object(location_obj)
             or not isinstance(code, str)
             or not isinstance(message, str)
         ):

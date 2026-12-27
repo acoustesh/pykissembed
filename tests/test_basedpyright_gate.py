@@ -131,6 +131,29 @@ def test_type_review_reruns_only_files_with_findings(
     ]
 
 
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ([], "must contain a JSON object whose 'files' is an object"),
+        ({"files": []}, "must contain a JSON object whose 'files' is an object"),
+        ({"files": {"a.py": None}}, "must map 'a.py' to an object"),
+    ],
+    ids=["not-an-object", "files-is-a-list", "file-without-findings"],
+)
+def test_type_review_rejects_a_malformed_report(
+    tmp_path: Path, content: object, message: str
+) -> None:
+    """A report of another shape is an error, never "nothing to review"."""
+    report = tmp_path / "report.json"
+    _ = report.write_text(json.dumps(content), encoding="utf-8")
+
+    result = CliRunner().invoke(cli.app, ["type-review", "--json", str(report)])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, TypeError)
+    assert message in str(result.exception)
+
+
 @pytest.mark.parametrize("included", [False, True])
 def test_notebooks_are_checked_only_when_included(
     baselined_project: Path, monkeypatch: pytest.MonkeyPatch, *, included: bool

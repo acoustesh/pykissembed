@@ -7,17 +7,52 @@ import warnings
 from importlib import import_module
 from importlib.util import find_spec
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
 import pytest
-from sklearn.decomposition import PCA
 
 from pykissembed.similarity import pca
 from pykissembed.similarity.types import FunctionInfo
 
 if TYPE_CHECKING:
     import numpy.typing as npt
+
+type _Matrix = np.ndarray[tuple[int, int], np.dtype[np.float32]]
+
+
+class _FittedPCA(Protocol):
+    """The parts of a fitted scikit-learn PCA that serve as the reference."""
+
+    explained_variance_ratio_: npt.NDArray[np.floating]
+
+    def transform(self, x: _Matrix, /) -> npt.NDArray[np.floating]: ...
+
+
+@runtime_checkable
+class _SklearnPCA(Protocol):
+    """The constructor and fit method of scikit-learn's PCA that these tests call."""
+
+    def __init__(self, *, n_components: int, svd_solver: str) -> None: ...
+
+    def fit(self, x: _Matrix, /) -> _FittedPCA: ...
+
+
+def _load_sklearn_pca() -> type[_SklearnPCA]:
+    """Import scikit-learn's PCA at run time, as the package has no type stubs.
+
+    Returns
+    -------
+    type[_SklearnPCA]
+        The ``sklearn.decomposition.PCA`` class.
+    """
+    value: object = getattr(import_module("sklearn.decomposition"), "PCA", None)
+    assert isinstance(value, type)
+    assert issubclass(value, _SklearnPCA)
+    return value
+
+
+PCA = _load_sklearn_pca()
 
 
 class _GPUArray(np.ndarray):
@@ -61,7 +96,7 @@ def gpu_backend(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
     return shapes
 
 
-def _cache(values: np.ndarray) -> dict[str, list[float]]:
+def _cache(values: _Matrix) -> dict[str, list[float]]:
     """Key each row of *values* like a provider's embedding cache.
 
     Returns
@@ -69,10 +104,10 @@ def _cache(values: np.ndarray) -> dict[str, list[float]]:
     dict[str, list[float]]
         Row vectors keyed by row number.
     """
-    return {str(i): row.tolist() for i, row in enumerate(values)}
+    return {str(i): row for i, row in enumerate(values.tolist())}
 
 
-def _functions(rows: np.ndarray) -> list[FunctionInfo]:
+def _functions(rows: _Matrix) -> list[FunctionInfo]:
     return [
         FunctionInfo(
             name=str(i),
@@ -82,9 +117,9 @@ def _functions(rows: np.ndarray) -> list[FunctionInfo]:
             loc=2,
             hash=str(i),
             text="",
-            embedding=row.tolist(),
+            embedding=row,
         )
-        for i, row in enumerate(rows)
+        for i, row in enumerate(rows.tolist())
     ]
 
 
@@ -117,7 +152,7 @@ def test_wide_gpu_projection_and_cache_match_sklearn(
     values = (rng.normal(size=(20, rank)) @ rng.normal(size=(rank, 96))).astype(np.float32)
     values += 5
     cache = _cache(values)
-    fitted_cache = {}
+    fitted_cache: dict[str, pca.PCACacheEntry] = {}
     result = pca.fit_pca(cache, 0.9, pca_cache=fitted_cache, cache_key="combined")
     assert pca.fit_pca(cache, 0.9, pca_cache=fitted_cache, cache_key="combined") is result
     model, count, is_gpu = result
@@ -242,8 +277,10 @@ def test_cpu_warning_only_where_cuda_is_installable(
 def _require_gpu() -> None:
     if find_spec("cupy") is None:
         pytest.skip("CuPy is unavailable")
-    cp = import_module("cupy")
-    if cp.cuda.runtime.getDeviceCount() == 0:
+    cuda: object = getattr(import_module("cupy"), "cuda", None)
+    count_devices: object = getattr(getattr(cuda, "runtime", None), "getDeviceCount", None)
+    assert callable(count_devices)
+    if count_devices() == 0:
         pytest.skip("CUDA device is unavailable")
 
 

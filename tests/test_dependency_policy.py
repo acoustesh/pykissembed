@@ -6,9 +6,11 @@ import ast
 import re
 import tomllib
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import NotRequired, Required, TypedDict, TypeGuard
 
 import pytest
+
+from pykissembed._typed_json import is_json_list, is_json_object
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFESTS = (
@@ -47,15 +49,60 @@ class _Requirement(TypedDict):
     extra: NotRequired[list[str]]
 
 
-# The functional form is needed for the hyphenated uv.lock key.
+# The functional form is needed for the hyphenated uv.lock keys.
 _LockedPackage = TypedDict(
     "_LockedPackage",
     {
+        "name": Required[str],
         "dependencies": list[_Requirement],
         "optional-dependencies": dict[str, list[_Requirement]],
+        "dev-dependencies": dict[str, list[_Requirement]],
     },
     total=False,
 )
+
+
+def _is_string_list(value: object) -> TypeGuard[list[str]]:
+    return is_json_list(value) and all(isinstance(item, str) for item in value)
+
+
+def _is_requirement_list(value: object) -> TypeGuard[list[_Requirement]]:
+    return is_json_list(value) and all(
+        is_json_object(item)
+        and isinstance(item.get("name"), str)
+        and _is_string_list(item.get("extra", []))
+        for item in value
+    )
+
+
+def _is_locked_package(value: object) -> TypeGuard[_LockedPackage]:
+    if not is_json_object(value):
+        return False
+    groups = [value.get(key, {}) for key in ("optional-dependencies", "dev-dependencies")]
+    return (
+        isinstance(value.get("name"), str)
+        and _is_requirement_list(value.get("dependencies", []))
+        and all(
+            is_json_object(group) and all(map(_is_requirement_list, group.values()))
+            for group in groups
+        )
+    )
+
+
+def _string_lists(table: object) -> list[str]:
+    """Join the string lists that are the values of a TOML *table*.
+
+    Returns
+    -------
+    list[str]
+        Every string, in table order.
+    """
+    assert is_json_object(table)
+    strings: list[str] = []
+    for values in table.values():
+        assert _is_string_list(values)
+        strings.extend(values)
+    return strings
 
 
 def _canonical_dependency_name(requirement: str) -> str:
@@ -129,13 +176,17 @@ def _locked_dependencies(
 @pytest.mark.parametrize("manifest", MANIFESTS)
 def test_manifests_have_no_forbidden_dependencies(manifest: Path) -> None:
     """Manifests keep retired and native GPU packages out of direct requirements."""
-    data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    data: object = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    assert is_json_object(data)
     project = data.get("project", {})
-    requirements = list(project.get("dependencies", []))
-    for values in project.get("optional-dependencies", {}).values():
-        requirements.extend(values)
-    for values in data.get("dependency-groups", {}).values():
-        requirements.extend(values)
+    assert is_json_object(project)
+    dependencies = project.get("dependencies", [])
+    assert _is_string_list(dependencies)
+    requirements = [
+        *dependencies,
+        *_string_lists(project.get("optional-dependencies", {})),
+        *_string_lists(data.get("dependency-groups", {})),
+    ]
     names = {_canonical_dependency_name(item) for item in requirements}
     _assert_allowed(names, source=manifest)
 
@@ -143,10 +194,14 @@ def test_manifests_have_no_forbidden_dependencies(manifest: Path) -> None:
 @pytest.mark.parametrize("lockfile", LOCKFILES)
 def test_locks_have_no_forbidden_distributions(lockfile: Path) -> None:
     """Lockfiles permit GPU dependencies only through the optional CuPy graph."""
-    data = tomllib.loads(lockfile.read_text(encoding="utf-8"))
-    packages = {
-        str(package["name"]).lower().replace("_", "-"): package for package in data["package"]
-    }
+    data: object = tomllib.loads(lockfile.read_text(encoding="utf-8"))
+    assert is_json_object(data)
+    locked = data["package"]
+    assert is_json_list(locked)
+    packages: dict[str, _LockedPackage] = {}
+    for package in locked:
+        assert _is_locked_package(package), package
+        packages[package["name"].lower().replace("_", "-")] = package
     gpu_dependencies: set[str] = set()
     if lockfile == LOCKFILES[0]:
         root = packages["pykissembed"]

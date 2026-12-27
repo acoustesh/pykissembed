@@ -20,7 +20,7 @@ def test_scan_finds_directives_and_typing_cast_aliases(
 ) -> None:
     """Comment directives and imported typing casts are all reported."""
     source = tmp_path / "module.py"
-    source.write_text(
+    text = (
         "import typing as t\n"
         "from typing import cast as narrow\n"
         "from typing_extensions import cast as extension_cast\n"
@@ -31,9 +31,9 @@ def test_scan_finds_directives_and_typing_cast_aliases(
         "third = narrow(str, first)\n"
         "fourth = t.cast(str, second)\n"
         "fifth = extension_cast(str, third)\n"
-        "sixth = cast(str, fourth)\n",
-        encoding="utf-8",
+        "sixth = cast(str, fourth)\n"
     )
+    _ = source.write_text(text, encoding="utf-8")
     config = PyqtestConfig(paths=["."], root=tmp_path)
     monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
 
@@ -58,13 +58,13 @@ def test_scan_finds_checker_specific_ignore_directives(
 ) -> None:
     """Checker-specific ignore comments are reported as suppressions."""
     source = tmp_path / "module.py"
-    _ = source.write_text(
+    text = (
         "FIRST = object()  # ruff: ignore[F841]\n"
         "SECOND = object()  # pyright: ignore[reportAssignmentType]\n"
         "THIRD = object()  # ty: ignore[invalid-assignment]\n"
-        "# mypy: ignore-errors\n",
-        encoding="utf-8",
+        "# mypy: ignore-errors\n"
     )
+    _ = source.write_text(text, encoding="utf-8")
     config = PyqtestConfig(paths=["."], root=tmp_path)
     monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
 
@@ -87,7 +87,7 @@ def test_scan_ignores_strings_docstrings_and_unrelated_casts(
 ) -> None:
     """Directive-like text and non-typing cast functions do not trigger findings."""
     source = tmp_path / "clean.py"
-    source.write_text(
+    text = (
         '"""Examples: # noqa, # type: ignore, # pyright: ignore, and cast(...)."""\n'
         "from project_helpers import cast as project_cast\n"
         "\n"
@@ -97,9 +97,9 @@ def test_scan_ignores_strings_docstrings_and_unrelated_casts(
         "\n"
         'TEXT = "# noqa, # type: ignore, # ruff: ignore, and # ty: ignore"\n'
         "FIRST = cast(TEXT)\n"
-        "SECOND = project_cast(TEXT)\n",
-        encoding="utf-8",
+        "SECOND = project_cast(TEXT)\n"
     )
+    _ = source.write_text(text, encoding="utf-8")
     config = PyqtestConfig(paths=["."], root=tmp_path)
     monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
 
@@ -112,7 +112,7 @@ def test_project_scan_excludes_tests_environments_and_cache_dirs(
 ) -> None:
     """Every configured infrastructure-directory exclusion is honored."""
     (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "clean.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _ = (tmp_path / "scripts" / "clean.py").write_text("VALUE = 1\n", encoding="utf-8")
     forbidden_source = "VALUE = object()  # type: ignore[assignment]\n"
     excluded_directories = {
         ".basedpyright",
@@ -141,7 +141,7 @@ def test_project_scan_excludes_tests_environments_and_cache_dirs(
     for directory in excluded_directories:
         ignored_dir = tmp_path / directory / "nested"
         ignored_dir.mkdir(parents=True)
-        (ignored_dir / "ignored.py").write_text(forbidden_source, encoding="utf-8")
+        _ = (ignored_dir / "ignored.py").write_text(forbidden_source, encoding="utf-8")
     config = PyqtestConfig(paths=["scripts"], root=tmp_path)
     monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
 
@@ -154,9 +154,9 @@ def test_consumer_gate_scans_scripts_outside_configured_paths(
 ) -> None:
     """The strict gate covers the project root, not only configured source paths."""
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "clean.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _ = (tmp_path / "src" / "clean.py").write_text("VALUE = 1\n", encoding="utf-8")
     (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "unsafe.py").write_text(
+    _ = (tmp_path / "scripts" / "unsafe.py").write_text(
         "from typing import cast\nVALUE = cast(str, object())\n",
         encoding="utf-8",
     )
@@ -176,7 +176,7 @@ def test_clean_consumer_passes_suppression_gate(
 ) -> None:
     """A clean consumer root completes without a pytest failure."""
     (tmp_path / "package").mkdir()
-    (tmp_path / "package" / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _ = (tmp_path / "package" / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
     config = PyqtestConfig(paths=["package"], root=tmp_path)
     monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
 

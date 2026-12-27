@@ -18,6 +18,8 @@ import json
 import re
 from typing import TYPE_CHECKING
 
+from pykissembed._typed_json import is_json_list, is_json_object, load_json
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -94,8 +96,10 @@ def sync_vscode_settings(root: Path, *, force: bool) -> list[str]:
     current = _tolerant_parse(text)
     if current is None:
         return [
-            "Could not parse .vscode/settings.json as JSON/JSONC; leaving it "
-            "untouched. Add manually: "
+            (
+                "Could not parse .vscode/settings.json as JSON/JSONC; leaving it "
+                "untouched. Add manually: "
+            )
             + ", ".join(f"{k}={json.dumps(v)}" for k, v in _DESIRED_SETTINGS.items()),
         ]
 
@@ -108,14 +112,18 @@ def sync_vscode_settings(root: Path, *, force: bool) -> list[str]:
             text = _patch_key(text, key, desired)
             current[key] = desired
             messages.append(
-                "Migrated python.testing.pytestArgs in .vscode/settings.json "
-                "(removed --pykissembed-all; checks now run only when explicitly requested).",
+                (
+                    "Migrated python.testing.pytestArgs in .vscode/settings.json "
+                    "(removed --pykissembed-all; checks now run only when explicitly requested)."
+                ),
             )
             continue
         if key in current and not force:
             messages.append(
-                f"{key} already set to a different value in .vscode/settings.json. "
-                "Use --force to overwrite.",
+                (
+                    f"{key} already set to a different value in .vscode/settings.json. "
+                    "Use --force to overwrite."
+                ),
             )
             continue
         text = _patch_key(text, key, desired)
@@ -156,13 +164,16 @@ def sync_vscode_launch(root: Path) -> list[str]:
     current = _tolerant_parse(text)
     existing = current.get("configurations") if current is not None else None
     anchor = re.search(r'"configurations"\s*:\s*\[', text)
-    if not isinstance(existing, list) or anchor is None:
+    if not is_json_list(existing) or anchor is None:
         return [
-            "Could not find a configurations list in .vscode/launch.json; leaving it "
-            "untouched. Add manually: " + json.dumps(_LAUNCH_CONFIGS),
+            (
+                "Could not find a configurations list in .vscode/launch.json; leaving it "
+                "untouched. Add manually: "
+            )
+            + json.dumps(_LAUNCH_CONFIGS),
         ]
 
-    missing = _missing_launch_configs([c for c in existing if isinstance(c, dict)])
+    missing = _missing_launch_configs([c for c in existing if is_json_object(c)])
     if not missing:
         return [".vscode/launch.json configurations already in sync."]
     # Prepend right after `[` so comments and formatting elsewhere survive;
@@ -258,12 +269,10 @@ def _tolerant_parse(text: str) -> dict[str, object] | None:
     no_block_comments = re.sub(r"/\*.*?\*/", "", no_line_comments, flags=re.DOTALL)
     no_trailing_commas = re.sub(r",(\s*[}\]])", r"\1", no_block_comments)
     try:
-        data: object = json.loads(no_trailing_commas)
+        data = load_json(no_trailing_commas)
     except json.JSONDecodeError:
         return None
-    if not isinstance(data, dict):
-        return None
-    return {str(key): value for key, value in data.items()}
+    return data if is_json_object(data) else None
 
 
 def _patch_key(text: str, key: str, value: object) -> str:
