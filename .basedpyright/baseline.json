@@ -501,8 +501,8 @@
                 "code": "reportImplicitStringConcatenation",
                 "range": {
                     "startColumn": 8,
-                    "endColumn": 58,
-                    "lineCount": 2
+                    "endColumn": 60,
+                    "lineCount": 3
                 }
             }
         ],

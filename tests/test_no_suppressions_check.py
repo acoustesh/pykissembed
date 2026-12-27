@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -180,6 +181,140 @@ def test_clean_consumer_passes_suppression_gate(
     monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
 
     no_suppressions.test_no_suppressions_or_casts()
+
+
+def _scan_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -> list[str]:
+    """Run the gate on one Python module.
+
+    Returns
+    -------
+    list[str]
+        ``line:column: kind`` of each reported violation, in report order.
+    """
+    _ = (tmp_path / "module.py").write_text(source, encoding="utf-8")
+    config = PyqtestConfig(paths=["."], root=tmp_path)
+    monkeypatch.setattr(no_suppressions, "get_config", lambda: config)
+    message = ""
+    try:
+        no_suppressions.test_no_suppressions_or_casts()
+    except pytest.fail.Exception as exc:
+        message = str(exc)
+    prefix = "  module.py:"
+    reported = [
+        ":".join(line.removeprefix(prefix).split(":")[:3])
+        for line in message.splitlines()
+        if line.startswith(prefix)
+    ]
+    # A scan that could not read the module fails without any location.
+    assert bool(reported) == bool(message), message
+    return reported
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from typing import Any\n", ["1:20: typing.Any"]),
+        ("from typing import Any\nx: Any = 1\n", ["1:20: typing.Any", "2:4: typing.Any"]),
+        ("from typing import Any as A\nx: A = 1\n", ["1:20: typing.Any", "2:4: typing.Any"]),
+        ("from typing import *\nx: Any = 1\n", ["2:4: typing.Any"]),
+        ("from typing_extensions import Any\n", ["1:31: typing.Any"]),
+        ("import typing_extensions as te\nx: te.Any = 1\n", ["2:4: typing.Any"]),
+        (
+            "try:\n    from typing import Any\nexcept ImportError:\n    Any = object\n",
+            ["2:24: typing.Any"],
+        ),
+        ("import typing\nx: typing.Any = 1\n", ["2:4: typing.Any"]),
+        ("import typing as t\nx: list[t.Any] = []\n", ["2:9: typing.Any"]),
+        ("import typing as t\nclass Loose(t.Any): ...\n", ["2:13: typing.Any"]),
+        ("import typing as t\nLoose = t.Any\n", ["2:9: typing.Any"]),
+        ("def f():\n    x: t.Any = 1\n    import typing as t\n", ["2:8: typing.Any"]),
+        ('import typing as t\nx: "t.Any" = 1\n', ["2:4: typing.Any"]),
+        ('import typing as t\nx: list["dict[str, t.Any]"] = []\n', ["2:9: typing.Any"]),
+        ('import typing as t\nx: """\n  t.Any\n""" = 1\n', ["2:4: typing.Any"]),
+        ('import typing as t\nx: t.Annotated["t.Any", 1] = 1\n', ["2:16: typing.Any"]),
+        ('from typing import TypeAlias\nX: TypeAlias = "any"\n', ["2:16: builtins.any"]),
+        (
+            "from typing import Any as any\nx: any = any\n",
+            ["1:20: typing.Any", "2:4: typing.Any", "2:10: typing.Any"],
+        ),
+    ],
+)
+def test_typing_any_is_reported_under_every_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, expected: list[str]
+) -> None:
+    """Imports, aliases, qualified names and quoted types are each reported once."""
+    assert _scan_python(tmp_path, monkeypatch, source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "column"),
+    [
+        ("x: any = 1", 4),
+        ('x: "any" = 1', 4),
+        ("def f(x: any): ...", 10),
+        ("def f(*args: any): ...", 14),
+        ("def f(**kwargs: any): ...", 17),
+        ("def f() -> any: ...", 12),
+        ("async def f() -> any: ...", 18),
+        ("x: any | None = None", 4),
+        ("x: None | any = None", 11),
+        ("x: dict[str, list[any]] = {}", 19),
+        ("x: Callable[[any], int]", 14),
+        ("x: tuple[*any]", 11),
+        ("Json = dict[str, any]", 18),
+        ("class Box(Generic[any]): ...", 19),
+        ("type Json = any", 13),
+        ("def f[T: any](x: T): ...", 10),
+        ("import builtins; x: builtins.any = 1", 21),
+        ("import builtins as b; x: b.any = 1", 26),
+        ("from builtins import any as Loose; x: Loose = 1", 39),
+    ],
+)
+def test_builtin_any_used_as_a_type_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, column: int
+) -> None:
+    """The built-in function is not a type, wherever a type is expected."""
+    assert _scan_python(tmp_path, monkeypatch, f"{source}\n") == [f"1:{column}: builtins.any"]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="type defaults need Python 3.13")
+def test_builtin_any_as_a_type_default_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A type-parameter default is a type too."""
+    reported = _scan_python(tmp_path, monkeypatch, "def f[T = any](x: T): ...\n")
+    assert reported == ["1:11: builtins.any"]
+
+
+def test_ordinary_any_and_lookalikes_are_not_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Calls, function references, data strings and unrelated names all pass."""
+    source = (
+        '"""Any text about typing.Any and any."""\n'
+        "import builtins\n"
+        "import numpy as np\n"
+        "import typing as t\n"
+        "from typing import Annotated, Literal\n"
+        "from typing import Literal as L\n"
+        "import sqlalchemy as sa\n"
+        "from sqlalchemy import Any\n"
+        "# x: Any and y: any\n"
+        "FOUND = any(FLAGS) or builtins.any(FLAGS) or np.any(FLAGS)\n"
+        "CHECK = any if FOUND else all\n"
+        "ROWS = list(map(any, FLAGS))\n"
+        'VALUE = ROW["any"] or ROW["Any"] or ROW[any(FLAGS)]\n'
+        'mode: Literal["any", "all"] = "any"\n'
+        'other: L["any"] = "any"\n'
+        'third: t.Literal["any"] = "any"\n'
+        'note: Annotated[int, "any", any] = 1\n'
+        "column: Any = 1\n"
+        "qualified: sa.Any | sa.any = 1\n"
+        'text: "not a type any" = 1\n'
+        "def match(value: object, *, any: bool = False) -> bool:\n"
+        "    return any\n"
+    )
+    assert _scan_python(tmp_path, monkeypatch, source) == []
 
 
 def _scan_typescript(

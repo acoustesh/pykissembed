@@ -1,4 +1,4 @@
-"""Reject static-analysis suppressions and typing casts in consumer source.
+"""Reject static-analysis suppressions, typing casts and ``Any`` in consumer source.
 
 The check scans every source file of the configured languages under the
 consumer project root, including standalone scripts outside the configured
@@ -7,10 +7,14 @@ tool-cache directories are excluded. Comments are tokenized (or parsed, for
 TypeScript) so directive-like text in strings and docstrings is not reported,
 while typing casts are resolved from their actual imports.
 
+``typing.Any`` is reported wherever it is imported or used, under any name and
+inside quoted annotations. The built-in function ``any`` is reported only where
+it stands for a type, as in ``x: any`` or ``dict[str, any]``; calling it is fine.
+
 TypeScript's equivalents are ``@ts-ignore``/``@ts-expect-error``/``@ts-nocheck``,
 ``eslint-disable*`` and ``biome-ignore`` comments, and casts that erase the
-type: ``x as any``, ``<any>x`` and ``x as unknown as T``. Explicit ``: any``
-annotations are not casts and are left to the lint gate, as Python's ``Any``.
+type: ``x as any``, ``<any>x`` and ``x as unknown as T``. TypeScript's explicit
+``: any`` annotations are not casts and are left to the lint gate.
 """
 
 from __future__ import annotations
@@ -69,6 +73,7 @@ _PYRIGHT_IGNORE_PATTERN = re.compile(r"\bpyright\s*:\s*ignore\b", re.IGNORECASE)
 _TY_IGNORE_PATTERN = re.compile(r"\bty\s*:\s*ignore\b", re.IGNORECASE)
 _MYPY_IGNORE_PATTERN = re.compile(r"\bmypy\s*:\s*ignore-errors\b", re.IGNORECASE)
 _TYPING_MODULES = frozenset({"typing", "typing_extensions"})
+_BUILTIN_MODULES = frozenset({"builtins"})
 _TS_DIRECTIVES = (
     (re.compile(r"@ts-ignore\b"), "ts-ignore"),
     (re.compile(r"@ts-expect-error\b"), "ts-expect-error"),
@@ -83,7 +88,7 @@ _VALUE_AND_TYPE = 2
 
 @dataclass(frozen=True, order=True, slots=True)
 class _Violation:
-    """One forbidden suppression directive or typing cast."""
+    """One forbidden suppression directive, typing cast or ``Any``."""
 
     path: str
     line: int
@@ -171,54 +176,120 @@ def _comment_violations(source: str, relative_path: str) -> list[_Violation]:
     return violations
 
 
-def _from_import_cast_names(node: ast.ImportFrom) -> set[str]:
-    """Return the local names one ``from typing import ...`` binds to ``cast``.
+def _violation_at(
+    node: ast.expr | ast.alias, kind: str, relative_path: str, source_lines: list[str]
+) -> _Violation:
+    """Record one forbidden syntax node with its location and source line.
 
     Parameters
     ----------
     node
-        An ``ImportFrom`` already known to target a typing module.
+        The offending node.
+    kind
+        Name of the forbidden construct.
+    relative_path
+        Project-relative path recorded on the violation.
+    source_lines
+        The file's lines, used to quote the offending source.
+
+    Returns
+    -------
+    _Violation
+        The violation at the node's first line and column.
+    """
+    return _Violation(
+        path=relative_path,
+        line=node.lineno,
+        # ast columns are 0-based; editors count from 1.
+        column=node.col_offset + 1,
+        kind=kind,
+        source=source_lines[node.lineno - 1].strip(),
+    )
+
+
+def _from_import_names(node: ast.ImportFrom, target: str) -> set[str]:
+    """Return the local names one ``from ... import ...`` binds to *target*.
+
+    Parameters
+    ----------
+    node
+        An ``ImportFrom`` already known to name the module that has *target*.
+    target
+        Name defined by that module.
 
     Returns
     -------
     set[str]
-        Local names that refer to ``typing.cast``; empty when the statement
-        imports something else.
+        Local names that refer to *target*; empty when the statement imports
+        something else.
     """
     names: set[str] = set()
     for alias in node.names:
-        if alias.name == "cast":
+        if alias.name == target:
             names.add(alias.asname or alias.name)
         elif alias.name == "*":
-            # A star import binds `cast` without ever naming it.
-            names.add("cast")
+            # A star import binds the target without ever naming it.
+            names.add(target)
     return names
 
 
-def _cast_names(tree: ast.Module) -> tuple[set[str], set[str]]:
-    """Collect the names under which ``typing.cast`` is reachable in *tree*.
+def _names_for(tree: ast.Module, target: str, modules: frozenset[str]) -> tuple[set[str], set[str]]:
+    """Collect the names under which *target* is reachable in *tree*.
 
     Parameters
     ----------
     tree
         Parsed module to inspect.
+    target
+        Name defined by *modules*, such as ``cast``.
+    modules
+        Modules that define *target*.
 
     Returns
     -------
     tuple[set[str], set[str]]
-        ``(direct_names, module_names)`` — bare names bound to ``cast``, and
-        names bound to a typing *module* for qualified ``module.cast`` calls.
+        ``(direct_names, module_names)`` — bare names bound to *target*, and
+        names bound to one of the *modules* for qualified ``module.target`` use.
     """
     direct_names: set[str] = set()
     module_names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             module_names.update(
-                alias.asname or alias.name for alias in node.names if alias.name in _TYPING_MODULES
+                alias.asname or alias.name for alias in node.names if alias.name in modules
             )
-        elif isinstance(node, ast.ImportFrom) and node.module in _TYPING_MODULES:
-            direct_names.update(_from_import_cast_names(node))
+        elif isinstance(node, ast.ImportFrom) and node.module in modules:
+            direct_names.update(_from_import_names(node, target))
     return direct_names, module_names
+
+
+def _refers_to(node: ast.expr, target: str, names: tuple[set[str], set[str]]) -> bool:
+    """Return whether *node* is a bare or qualified reference to *target*.
+
+    Parameters
+    ----------
+    node
+        Expression to inspect.
+    target
+        Name looked for on a module, such as ``cast``.
+    names
+        The result of :func:`_names_for` for *target*.
+
+    Returns
+    -------
+    bool
+        Whether the expression names the target directly, or through its module
+        or any alias of it, e.g. ``typing.cast`` or ``import typing as t; t.cast``.
+    """
+    direct_names, module_names = names
+    if isinstance(node, ast.Name):
+        return node.id in direct_names
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == target
+        and isinstance(node.value, ast.Name)
+        and node.value.id in module_names
+    )
 
 
 def _cast_violations(
@@ -245,33 +316,209 @@ def _cast_violations(
     # Imports are collected in a walk of their own before any call is examined:
     # a function-level `from typing import cast` can appear *after* the call
     # that uses it, so a single fused pass would miss those names.
-    direct_names, module_names = _cast_names(tree)
-    violations: list[_Violation] = []
+    names = _names_for(tree, "cast", _TYPING_MODULES)
+    return [
+        _violation_at(node, "typing.cast", relative_path, source_lines)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _refers_to(node.func, "cast", names)
+    ]
+
+
+def _typing_aliases(tree: ast.Module) -> dict[str, str]:
+    """Map renamed typing imports back to their original names.
+
+    Parameters
+    ----------
+    tree
+        Parsed module to inspect.
+
+    Returns
+    -------
+    dict[str, str]
+        Local name to original, e.g. ``L`` to ``Literal`` for
+        ``from typing import Literal as L``.
+    """
+    return {
+        alias.asname: alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module in _TYPING_MODULES
+        for alias in node.names
+        if alias.asname
+    }
+
+
+def _special_form(node: ast.expr, aliases: dict[str, str]) -> str:
+    """Return the typing name *node* refers to, such as ``Literal``.
+
+    Parameters
+    ----------
+    node
+        A name or a dotted name; other expressions have no typing name.
+    aliases
+        Renamed typing imports, from :func:`_typing_aliases`.
+
+    Returns
+    -------
+    str
+        The original name without its module, or an empty string.
+    """
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id, node.id)
+    return node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def _quoted_type(node: ast.Constant) -> ast.expr | None:
+    """Parse a quoted annotation such as ``"list[Any]"``.
+
+    Parameters
+    ----------
+    node
+        A constant found where a type is expected.
+
+    Returns
+    -------
+    ast.expr | None
+        The quoted expression, with every node placed at the string itself, or
+        ``None`` when the constant is not a string holding an expression.
+    """
+    if not isinstance(node.value, str):
+        return None
+    try:
+        # Parentheses allow the line breaks a triple-quoted annotation may have.
+        quoted = ast.parse(f"({node.value})", mode="eval").body
+    except SyntaxError:
+        return None
+    for child in ast.walk(quoted):
+        _ = ast.copy_location(child, node)
+    return quoted
+
+
+def _type_names(node: ast.expr, aliases: dict[str, str], *, quoted: bool) -> Iterator[ast.expr]:
+    """Yield the names that make up one type expression.
+
+    Parameters
+    ----------
+    node
+        Type expression, or part of one.
+    aliases
+        Renamed typing imports, from :func:`_typing_aliases`.
+    quoted
+        Whether strings hold types; an ordinary lookup such as ``row["any"]``
+        looks like a generic type but its strings are data.
+
+    Yields
+    ------
+    ast.expr
+        Each name or dotted name. ``Literal`` values, ``Annotated`` metadata
+        and calls are not types and are skipped.
+    """
+    parts: list[ast.expr] = []
+    if isinstance(node, ast.Name | ast.Attribute):
+        yield node
+    elif isinstance(node, ast.Constant):
+        parsed = _quoted_type(node) if quoted else None
+        parts = [parsed] if parsed is not None else []
+    elif isinstance(node, ast.Subscript):
+        form = _special_form(node.value, aliases)
+        if form == "Annotated" and isinstance(node.slice, ast.Tuple):
+            parts = node.slice.elts[:1]
+        elif form != "Literal":
+            parts = [node.value, node.slice]
+    elif isinstance(node, ast.Tuple | ast.List):
+        parts = node.elts
+    elif isinstance(node, ast.BinOp):
+        parts = [node.left, node.right]
+    elif isinstance(node, ast.Starred):
+        parts = [node.value]
+    for part in parts:
+        yield from _type_names(part, aliases, quoted=quoted)
+
+
+def _annotations(tree: ast.Module, aliases: dict[str, str]) -> Iterator[ast.expr]:
+    """Yield every expression in *tree* that Python's syntax marks as a type.
+
+    Parameters
+    ----------
+    tree
+        Parsed module to inspect.
+    aliases
+        Renamed typing imports, from :func:`_typing_aliases`.
+
+    Yields
+    ------
+    ast.expr
+        Parameter, return and variable annotations, ``type`` statements,
+        ``TypeAlias`` values, and type-parameter bounds and defaults.
+    """
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found = [node.returns]
+        elif isinstance(node, ast.arg):
+            found = [node.annotation]
+        elif isinstance(node, ast.TypeAlias):
+            found = [node.value]
+        elif isinstance(node, ast.AnnAssign):
+            is_alias = _special_form(node.annotation, aliases) == "TypeAlias"
+            found = [node.annotation, node.value if is_alias else None]
+        elif isinstance(node, ast.TypeVar | ast.ParamSpec | ast.TypeVarTuple):
+            # Generic on purpose: Python 3.12 has bounds but no defaults.
+            found = [child for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]
+        else:
             continue
-        func = node.func
-        direct_cast = isinstance(func, ast.Name) and func.id in direct_names
-        # Catches a qualified call through the module or any alias of it,
-        # e.g. `typing.cast(...)` or `import typing as t; t.cast(...)`.
-        qualified_cast = (
-            isinstance(func, ast.Attribute)
-            and func.attr == "cast"
-            and isinstance(func.value, ast.Name)
-            and func.value.id in module_names
-        )
-        if not direct_cast and not qualified_cast:
-            continue
-        violations.append(
-            _Violation(
-                path=relative_path,
-                line=node.lineno,
-                column=node.col_offset + 1,
-                kind="typing.cast",
-                source=source_lines[node.lineno - 1].strip(),
-            )
-        )
-    return violations
+        yield from (expression for expression in found if expression is not None)
+
+
+def _any_violations(
+    tree: ast.Module,
+    relative_path: str,
+    source_lines: list[str],
+) -> set[_Violation]:
+    """Return every ``typing.Any``, and every built-in ``any`` used as a type.
+
+    Parameters
+    ----------
+    tree
+        Parsed module to inspect.
+    relative_path
+        Project-relative path recorded on each violation.
+    source_lines
+        The file's lines, used to quote the offending source.
+
+    Returns
+    -------
+    set[_Violation]
+        One entry per location; a set because annotations are visited twice.
+    """
+    aliases = _typing_aliases(tree)
+    typing_any = _names_for(tree, "Any", _TYPING_MODULES)
+    any_functions, builtin_modules = _names_for(tree, "any", _BUILTIN_MODULES)
+    builtin_any = (any_functions | {"any"}, builtin_modules)
+
+    found: list[tuple[ast.expr | ast.alias, str]] = []
+    types = [
+        name
+        for annotation in _annotations(tree, aliases)
+        for name in _type_names(annotation, aliases, quoted=True)
+    ]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in _TYPING_MODULES:
+            # The import counts too: re-exporting `Any` would hide its uses.
+            found.extend((alias, "typing.Any") for alias in node.names if alias.name == "Any")
+        elif isinstance(node, ast.Subscript):
+            # Generic types also appear outside annotations: `Json = dict[str, any]`.
+            types.extend(_type_names(node, aliases, quoted=False))
+        elif (
+            isinstance(node, ast.Name | ast.Attribute)
+            and isinstance(node.ctx, ast.Load)
+            and _refers_to(node, "Any", typing_any)
+        ):
+            found.append((node, "typing.Any"))
+    for name in types:
+        if _refers_to(name, "Any", typing_any):
+            found.append((name, "typing.Any"))
+        elif _refers_to(name, "any", builtin_any):
+            found.append((name, "builtins.any"))
+    return {_violation_at(node, kind, relative_path, source_lines) for node, kind in found}
 
 
 def _erased_cast(node: Node) -> str | None:
@@ -373,7 +620,9 @@ def _scan_file(py_file: Path, *, root: Path) -> list[_Violation]:
     tree = ast.parse(source, filename=str(py_file))
 
     violations = _comment_violations(source, relative_path)
-    violations.extend(_cast_violations(tree, relative_path, source.splitlines()))
+    source_lines = source.splitlines()
+    violations.extend(_cast_violations(tree, relative_path, source_lines))
+    violations.extend(_any_violations(tree, relative_path, source_lines))
     # order=True on _Violation sorts by field declaration order, so this lands
     # in (path, line, column) order without an explicit key.
     return sorted(violations)
@@ -402,7 +651,7 @@ def _find_violations(root: Path, suffixes: frozenset[str] = frozenset({".py"})) 
 
 @pytest.mark.lint
 def test_no_suppressions_or_casts() -> None:
-    """Consumer production code must not hide diagnostics or erase types with casts."""
+    """Consumer production code must not hide diagnostics or erase types."""
     config = get_config()
     root = config.root.resolve()
     try:
@@ -421,7 +670,8 @@ def test_no_suppressions_or_casts() -> None:
         for item in violations
     )
     pytest.fail(
-        "Suppression/cast gate failed. Remove every static-analysis ignore directive "
-        f"and typing cast from project source:\n{details}",
+        "Suppression/cast gate failed. Remove every static-analysis ignore directive, "
+        "typing cast and Any type from project source. In place of Any, use a specific "
+        f"type, a generic, a Protocol or object:\n{details}",
         pytrace=False,
     )

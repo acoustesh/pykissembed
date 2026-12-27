@@ -112,9 +112,12 @@ check reads that file but never changes it.
 
 The `no_suppressions.py` check is a strict, non-ratcheted gate. It scans every
 `.py` file below the consumer project root for `# type: ignore`, `# noqa`,
-checker-specific ignore directives (`ruff`, `pyright`, `ty`, and `mypy`), and
-calls to `typing.cast` or `typing_extensions.cast`. It excludes `tests` and
-common VCS, virtual-environment, dependency, build, and tool-cache directories.
+checker-specific ignore directives (`ruff`, `pyright`, `ty`, and `mypy`), calls
+to `typing.cast` or `typing_extensions.cast`, and `typing.Any`, including renamed
+imports and quoted annotations. It also reports the built-in `any` used as a type,
+as in `x: any` or `dict[str, any]`; calling `any(...)` is fine. It excludes
+`tests` and common VCS, virtual-environment, dependency, build, and tool-cache
+directories.
 
 The plugin's `pytest_collect_file` hook (registered with `tryfirst=True`)
 collects these modules before pytest's default `python_files` filter can reject
