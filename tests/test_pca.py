@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import platform
+import warnings
 from importlib import import_module
 from importlib.util import find_spec
 from types import SimpleNamespace
@@ -144,21 +146,88 @@ def test_wide_constant_embeddings_remain_finite(gpu_backend: list[tuple[int, ...
     assert gpu_backend == [(10, 32)]
 
 
+@pytest.mark.parametrize(
+    ("shape", "uses_sklearn"), [((20, 96), False), ((96, 20), True), ((20, 20), True)]
+)
 @pytest.mark.parametrize("error", [ImportError, RuntimeError])
 def test_cpu_fallback_when_cupy_cannot_run(
-    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+    shape: tuple[int, int],
+    *,
+    uses_sklearn: bool,
 ) -> None:
-    """No CuPy, device, driver or CUDA library selects sklearn PCA."""
+    """No CuPy, device, driver or CUDA library selects a CPU model by shape."""
 
     def fail() -> None:
         raise error
 
     monkeypatch.setattr(pca, "_load_cupy_module", fail)
-    values = np.random.default_rng(42).normal(size=(20, 96)).astype(np.float32)
+    values = np.random.default_rng(42).normal(size=shape).astype(np.float32)
     model, count, is_gpu = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 0.9)
-    assert isinstance(model, PCA)
+    assert model is not None
+    assert isinstance(model, PCA) is uses_sklearn
     assert is_gpu is False
+    assert 1 <= count <= min(shape)
+
+
+@pytest.mark.parametrize("rank", [3, 20])
+def test_wide_cpu_pca_matches_sklearn(monkeypatch: pytest.MonkeyPatch, rank: int) -> None:
+    """The Gram-matrix fit reproduces sklearn's variance, count and geometry."""
+    monkeypatch.setattr(pca, "_load_gpu_backend", lambda: None)
+    rng = np.random.default_rng(42)
+    values = (rng.normal(size=(20, rank)) @ rng.normal(size=(rank, 96))).astype(np.float32)
+    values += 5
+    model, count, _ = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 0.9)
+    assert model is not None
+    assert not isinstance(model, PCA)
+    reference = PCA(n_components=20, svd_solver="full").fit(values)
+    ratio = np.asarray(getattr(model, "explained_variance_ratio_", None))
+    np.testing.assert_allclose(ratio, reference.explained_variance_ratio_, atol=1e-6)
+    assert count == int(np.searchsorted(np.cumsum(reference.explained_variance_ratio_), 0.9)) + 1
+
+    unseen = rng.normal(size=(4, 96)).astype(np.float32) + 5
+    probes = np.concatenate((values, unseen))
+    actual = model.transform(probes)
+    assert actual.dtype == np.float32
+    # Directions without variance project to zero rather than to amplified noise.
+    assert not actual[:, min(rank, len(values) - 1) :].any()
+    expected = reference.transform(probes)[:, :count]
+    # Component signs are arbitrary; inner products are what cosine scores use.
+    np.testing.assert_allclose(
+        actual[:, :count] @ actual[:, :count].T, expected @ expected.T, rtol=2e-5, atol=1e-3
+    )
+
+
+def test_wide_constant_embeddings_remain_finite_on_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zero-variance inputs project to finite zeros without a GPU too."""
+    monkeypatch.setattr(pca, "_load_gpu_backend", lambda: None)
+    values = np.ones((10, 32), dtype=np.float32)
+    with pytest.warns(RuntimeWarning, match="invalid value"):
+        model, count, _ = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 1.0)
+    assert model is not None
+    assert not isinstance(model, PCA)
     assert 1 <= count <= len(values)
+    np.testing.assert_array_equal(model.transform(values), 0.0)
+
+
+@pytest.mark.parametrize(
+    ("system", "is_gpu", "warns"),
+    [("Linux", False, True), ("Darwin", False, False), ("Linux", True, False)],
+)
+def test_cpu_warning_only_where_cuda_is_installable(
+    monkeypatch: pytest.MonkeyPatch, system: str, *, is_gpu: bool, warns: bool
+) -> None:
+    """The install-CuPy advice stays off macOS, where CuPy cannot run."""
+    monkeypatch.setattr(platform, "system", lambda: system)
+    monkeypatch.setattr(pca, "_load_gpu_backend", lambda: None)
+    values = np.random.default_rng(42).normal(size=(20, 96)).astype(np.float32)
+    model, count, _ = pca.fit_pca({str(i): row.tolist() for i, row in enumerate(values)}, 0.9)
+    assert model is not None
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        pca.transform_embeddings_with_pca(_functions(values), model, count, is_gpu=is_gpu)
+    assert any("Using CPU for PCA" in str(item.message) for item in caught) is warns
 
 
 def _require_gpu() -> None:

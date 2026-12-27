@@ -391,7 +391,7 @@ The `pykissembed.similarity` sub-package provides:
 | `ast_helpers.py` | Function extraction from Python AST |
 | `complexity.py` | CC/COG complexity map loaders |
 | `embeddings.py` | API clients (OpenAI, Codestral, Voyage, Gemini, Qwen, Jina) with retry |
-| `pca.py` | PCA dimensionality reduction (GPU/CuPy with CPU/sklearn fallback) |
+| `pca.py` | PCA dimensionality reduction (GPU/CuPy with a CPU fallback) |
 | `refactor_index.py` | Refactor index: `0.25*CC + 0.15*COG + 0.6*similarity_index` |
 | `file_split.py` | File split proposal via PCA + k-means clustering |
 | `checks.py` | Unified similarity check workflow |
@@ -472,8 +472,9 @@ pykissembed doesn't use it. Check that the GPU path works with:
 uv run python -c "import cupy as cp; cp.linalg.svd(cp.ones((2, 2))); print('GPU PCA ready')"
 ```
 
-If CuPy is missing or finds no usable CUDA device, PCA falls back to
-scikit-learn on the CPU and warns at run time.
+If CuPy is missing or finds no usable CUDA device, PCA falls back to the CPU
+and warns at run time. macOS has no CUDA support, so there the `gpu` extra
+installs nothing and PCA always runs on the CPU, without the warning.
 
 ### CUDA 13 development environment
 

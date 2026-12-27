@@ -1,11 +1,12 @@
 """PCA dimensionality reduction and clustering helpers.
 
 Ported from ``mega-scrapper/tests/similarity/pca.py``. Supports GPU (CuPy)
-with CPU (sklearn) fallback.
+with a CPU fallback: NumPy for wide inputs, scikit-learn otherwise.
 """
 
 from __future__ import annotations
 
+import platform
 import warnings
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, runtime_checkable
@@ -356,7 +357,7 @@ def _load_gpu_backend() -> _CupyModule | None:
     -------
     _CupyModule | None
         The CuPy module, or ``None`` when CuPy is not installed or has no
-        usable device, driver or CUDA library; callers then use scikit-learn.
+        usable device, driver or CUDA library; callers then use the CPU.
     """
     try:
         cp = _load_cupy_module()
@@ -416,6 +417,59 @@ class _CupyPCA:
         return _to_numpy_from_cupy(centered @ self._components_t, name="transformed")
 
 
+class _GramPCA:
+    """PCA fitted on the CPU for inputs with more features than samples.
+
+    The samples-by-samples Gram matrix has the same nonzero eigenvalues as the
+    features-by-features covariance (up to scale), so its small
+    eigendecomposition replaces an SVD of the whole wide matrix.
+    """
+
+    def __init__(self, x: npt.NDArray[np.float32]) -> None:
+        """Fit the model on *x*.
+
+        Parameters
+        ----------
+        x : npt.NDArray[np.float32]
+            Samples-by-features embedding matrix.
+        """
+        # float64: forming the Gram matrix squares the condition number, which
+        # float32 has too few digits to absorb.
+        centered = x.astype(np.float64)
+        mean = centered.mean(axis=0)
+        centered -= mean
+        self.mean_ = mean.astype(np.float32)
+        eigenvalues, vectors = np.linalg.eigh(centered @ centered.T)
+        # eigh sorts ascending, PCA descending; rounding can push a zero
+        # eigenvalue slightly below zero.
+        variance = np.maximum(eigenvalues[::-1], 0.0)
+        # Centering always leaves at least one direction without variance.
+        # Its eigenvalue is rounding noise, so project it to zero instead of
+        # dividing by it.
+        cutoff = variance[0] * max(x.shape) * np.finfo(np.float64).eps
+        kept = variance > cutoff
+        scale = np.zeros_like(variance)
+        scale[kept] = 1.0 / np.sqrt(variance[kept])
+        self._components_t = (centered.T @ (vectors[:, ::-1] * scale)).astype(np.float32)
+        self.explained_variance_ratio_ = variance / variance.sum()
+
+    def transform(self, x: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.floating[Any]]:
+        """Project *x* onto the fitted components.
+
+        Parameters
+        ----------
+        x : npt.NDArray[np.floating[Any]]
+            Embedding matrix with the fitted feature count.
+
+        Returns
+        -------
+        npt.NDArray[np.floating[Any]]
+            One row per input and one column per component, highest
+            variance first.
+        """
+        return (x - self.mean_) @ self._components_t
+
+
 def fit_pca(
     embeddings_cache: dict[str, list[float]],
     variance_threshold: float,
@@ -428,7 +482,8 @@ def fit_pca(
     When *pca_cache* and *cache_key* are supplied the result is stored and
     returned from cache on subsequent calls with the same key.
     The GPU path uses a reduced SVD, so it never allocates a
-    feature-by-feature covariance matrix.
+    feature-by-feature covariance matrix. Without a GPU, inputs with more
+    features than samples use a Gram matrix and the rest use scikit-learn.
 
     Parameters
     ----------
@@ -481,6 +536,10 @@ def fit_pca(
         gpu_model = _CupyPCA(cp, all_embeddings)
         raw_model = gpu_model
         ratio = gpu_model.explained_variance_ratio_
+    elif n_samples < n_features:
+        gram_model = _GramPCA(all_embeddings)
+        raw_model = gram_model
+        ratio = gram_model.explained_variance_ratio_
     else:
         raw_model = _load_sklearn_pca_class()(n_components=max_components, random_state=42)
         estimator = _as_pca_estimator(raw_model, name="sklearn PCA")
@@ -532,9 +591,9 @@ def transform_embeddings_with_pca(
         Number of leading components to keep.
     is_gpu : bool
         Whether *pca_model* is a GPU (CuPy) model; a CPU model triggers a
-        performance warning.
+        performance warning, except on macOS, which has no CUDA to install.
     """
-    if not is_gpu:
+    if not is_gpu and platform.system() != "Darwin":
         warnings.warn(
             "\n" + "=" * 60 + "\n"
             "⚠️  WARNING: Using CPU for PCA transform!\n"
