@@ -176,7 +176,7 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 
-# Existing findings are in .basedpyright/baseline.json; anything new fails.
+# There is no baseline: every finding fails.
 [tool.basedpyright]
 include = ["pykissembed_cloud", "tests"]
 typeCheckingMode = "all"

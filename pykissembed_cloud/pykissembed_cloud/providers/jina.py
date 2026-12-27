@@ -20,14 +20,14 @@ from pykissembed_cloud.providers._openai_compat import OpenAICompatProvider
 class JinaProvider(OpenAICompatProvider):
     """``jina-code-embeddings-1.5b`` on the native Jina API (passage task)."""
 
-    name = "jina"
-    model_id = "jina-code-embeddings-1.5b"
-    schema_version = "1"
+    name: str = "jina"
+    model_id: str = "jina-code-embeddings-1.5b"
+    schema_version: str = "1"
     # The endpoint rejects long inputs ("Failed to encode text") and its own
     # truncate=True does not help, and large batches intermittently 400 — so keep
     # both conservative (verified reliable across a full code corpus).
-    max_tokens = 512
-    batch_size = 32
+    max_tokens: int = 512
+    batch_size: int = 32
     base_url: ClassVar[str] = "https://api.jina.ai/v1/"
     api_key_env: ClassVar[str] = "JINA_API_KEY"
     api_key_url: ClassVar[str] = "https://jina.ai/embeddings/"

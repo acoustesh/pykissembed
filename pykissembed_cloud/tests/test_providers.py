@@ -8,7 +8,8 @@ of an OpenAI ``CreateEmbeddingResponse``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, NotRequired, TypedDict, Unpack
 
 import pytest
 from pykissembed.providers import Provider
@@ -21,13 +22,37 @@ from pykissembed_cloud.providers.openai import OpenAIProvider
 from pykissembed_cloud.providers.qwen import QwenProvider
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable
     from pathlib import Path
 
     from pykissembed_cloud.providers._openai_compat import OpenAICompatProvider
 
 
 pytestmark = pytest.mark.usefixtures("_isolate_dotenv")
+
+
+class _Request(TypedDict):
+    """The fields a provider may send to ``embeddings.create``."""
+
+    input: list[str]
+    model: str
+    extra_body: NotRequired[dict[str, object]]
+
+
+def _always_finding(path: Path | None) -> Callable[[Path | None], Path | None]:
+    """Build a ``find_dotenv`` stub that ignores where the search starts.
+
+    Returns
+    -------
+    Callable[[Path | None], Path | None]
+        Stub returning *path* on every call.
+    """
+
+    def find(start: Path | None = None) -> Path | None:
+        del start
+        return path
+
+    return find
 
 
 @pytest.fixture
@@ -43,7 +68,7 @@ def _isolate_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
        ``.env`` is found unless a test explicitly overrides the stub.
     """
     _dotenv.reset_cache()
-    monkeypatch.setattr(_dotenv, "find_dotenv", lambda start=None: None)
+    monkeypatch.setattr(_dotenv, "find_dotenv", _always_finding(None))
 
 
 ALL_PROVIDERS = (OpenAIProvider, GeminiProvider, QwenProvider, JinaProvider)
@@ -116,7 +141,7 @@ class TestEmbed:
         """embed() raises a clear RuntimeError without an API key."""
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
-            OpenAIProvider().embed(["hello"])
+            _ = OpenAIProvider().embed(["hello"])
 
     @staticmethod
     def test_single_batch_request_shape(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,22 +152,17 @@ class TestEmbed:
 
         class _FakeEmbeddings:
             @staticmethod
-            def create(**kwargs: object) -> object:
-                request_input = kwargs.get("input")
-                model = kwargs.get("model")
+            def create(**kwargs: Unpack[_Request]) -> object:
                 assert set(kwargs) == {"input", "model"}
-                assert isinstance(request_input, list)
-                assert all(isinstance(text, str) for text in request_input)
-                assert isinstance(model, str)
-                captured["input"] = request_input
-                captured["model"] = model
-                return _FakeResponse([[0.1, 0.2, 0.3] for _ in request_input])
+                captured["input"] = kwargs["input"]
+                captured["model"] = kwargs["model"]
+                return _FakeResponse([[0.1, 0.2, 0.3] for _ in kwargs["input"]])
 
         class _FakeClient:
             def __init__(self, *, base_url: str, api_key: str) -> None:
                 captured["base_url"] = base_url
                 captured["api_key"] = api_key
-                self.embeddings = _FakeEmbeddings()
+                self.embeddings: _FakeEmbeddings = _FakeEmbeddings()
 
         import openai as openai_module
 
@@ -160,19 +180,17 @@ class TestEmbed:
     def test_gemini_prefixes_inputs_with_task(monkeypatch: pytest.MonkeyPatch) -> None:
         """gemini-embedding-2 selects the task via a text prefix on each input."""
         monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-fake")
-        sent: list[object] = []
+        sent: list[str] = []
 
         class _FakeEmbeddings:
             @staticmethod
-            def create(**kwargs: object) -> object:
-                request_input = kwargs["input"]
-                assert isinstance(request_input, list)
-                sent.extend(request_input)
-                return _FakeResponse([[0.0] for _ in request_input])
+            def create(**kwargs: Unpack[_Request]) -> object:
+                sent.extend(kwargs["input"])
+                return _FakeResponse([[0.0] for _ in kwargs["input"]])
 
         class _FakeClient:
             def __init__(self, *, base_url: str, api_key: str) -> None:
-                self.embeddings = _FakeEmbeddings()
+                self.embeddings: _FakeEmbeddings = _FakeEmbeddings()
 
         import openai as openai_module
 
@@ -190,24 +208,16 @@ class TestEmbed:
 
         class _FakeEmbeddings:
             @staticmethod
-            def create(**kwargs: object) -> object:
-                request_input = kwargs.get("input")
-                model = kwargs.get("model")
-                extra_body = kwargs.get("extra_body")
+            def create(**kwargs: Unpack[_Request]) -> object:
                 assert set(kwargs) == {"input", "model", "extra_body"}
-                assert isinstance(request_input, list)
-                assert all(isinstance(text, str) for text in request_input)
-                assert isinstance(model, str)
-                assert isinstance(extra_body, dict)
-                captured["model"] = model
-                captured["extra_body"] = extra_body
-                return _FakeResponse([[0.5, 0.5] for _ in request_input])
+                captured.update(kwargs)
+                return _FakeResponse([[0.5, 0.5] for _ in kwargs["input"]])
 
         class _FakeClient:
             def __init__(self, *, base_url: str, api_key: str) -> None:
                 captured["base_url"] = base_url
                 captured["api_key"] = api_key
-                self.embeddings = _FakeEmbeddings()
+                self.embeddings: _FakeEmbeddings = _FakeEmbeddings()
 
         import openai as openai_module
 
@@ -217,6 +227,7 @@ class TestEmbed:
         assert len(vectors) == 1
         assert captured["base_url"] == "https://api.jina.ai/v1/"
         assert captured["api_key"] == "jina-fake"
+        assert captured["input"] == ["def f(): ..."]
         assert captured["model"] == "jina-code-embeddings-1.5b"
         assert captured["extra_body"] == {"task": "code2code.passage", "truncate": False}
 
@@ -232,21 +243,18 @@ class TestEmbed:
         n = provider.batch_size + 5
         inputs = [f"text-{i}" for i in range(n)]
 
-        calls: list[Sequence[str]] = []
+        calls: list[list[str]] = []
 
         class _FakeEmbeddings:
-            def create(self, **kwargs: object) -> object:
-                request_input = kwargs.get("input")
+            def create(self, **kwargs: Unpack[_Request]) -> object:
                 assert set(kwargs) == {"input", "model"}
-                assert isinstance(request_input, list)
-                assert all(isinstance(text, str) for text in request_input)
-                assert isinstance(kwargs.get("model"), str)
-                calls.append(request_input)
-                return _FakeResponse([[0.0] for _ in request_input])
+                assert kwargs["model"] == provider.model_id
+                calls.append(kwargs["input"])
+                return _FakeResponse([[0.0] for _ in kwargs["input"]])
 
         class _FakeClient:
             def __init__(self, *, base_url: str, api_key: str) -> None:
-                self.embeddings = _FakeEmbeddings()
+                self.embeddings: _FakeEmbeddings = _FakeEmbeddings()
 
         import openai as openai_module
 
@@ -258,7 +266,35 @@ class TestEmbed:
         assert len(calls[0]) == provider.batch_size
         assert len(calls[1]) == 5
         # Order preserved
+        assert calls[0] + calls[1] == inputs
         assert all(v == [0.0] for v in vectors)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("response", "expected"),
+        [
+            (SimpleNamespace(data=[SimpleNamespace(embedding=[1, 0.5])]), [[1.0, 0.5]]),
+            (SimpleNamespace(data=[SimpleNamespace(embedding=None)]), []),
+            (SimpleNamespace(data=None), []),
+            (SimpleNamespace(), []),
+        ],
+        ids=["integers", "no-vector", "null-data", "no-data"],
+    )
+    def test_incomplete_replies_give_no_vector(
+        monkeypatch: pytest.MonkeyPatch, response: object, expected: list[list[float]]
+    ) -> None:
+        """Only the vectors present in the reply are returned, as floats."""
+        assert _embed_with_reply(monkeypatch, response) == expected
+
+    @staticmethod
+    @pytest.mark.parametrize("component", ["0.5", None])
+    def test_non_numeric_vector_is_rejected(
+        monkeypatch: pytest.MonkeyPatch, component: object
+    ) -> None:
+        """A vector is never shortened by dropping the parts that are not numbers."""
+        response = SimpleNamespace(data=[SimpleNamespace(embedding=[0.1, component])])
+        with pytest.raises(TypeError, match="non-numeric vector"):
+            _ = _embed_with_reply(monkeypatch, response)
 
     @staticmethod
     def test_empty_input_returns_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -268,16 +304,14 @@ class TestEmbed:
         called = {"n": 0}
 
         class _FakeEmbeddings:
-            def create(self, **kwargs: object) -> object:
+            def create(self, **kwargs: Unpack[_Request]) -> object:
                 assert set(kwargs) == {"input", "model"}
-                assert isinstance(kwargs.get("input"), list)
-                assert isinstance(kwargs.get("model"), str)
                 called["n"] += 1
                 return _FakeResponse([])
 
         class _FakeClient:
             def __init__(self, *, base_url: str, api_key: str) -> None:
-                self.embeddings = _FakeEmbeddings()
+                self.embeddings: _FakeEmbeddings = _FakeEmbeddings()
 
         import openai as openai_module
 
@@ -297,7 +331,29 @@ class _FakeResponse:
     """A fake ``CreateEmbeddingResponse`` exposing ``.data``."""
 
     def __init__(self, vectors: list[list[float]]) -> None:
-        self.data = [_FakeItem(v) for v in vectors]
+        self.data: list[_FakeItem] = [_FakeItem(v) for v in vectors]
+
+
+def _embed_with_reply(monkeypatch: pytest.MonkeyPatch, response: object) -> list[list[float]]:
+    """Embed one text while the API gives *response*.
+
+    Returns
+    -------
+    list[list[float]]
+        The vectors read from the reply.
+    """
+
+    def create(**_kwargs: Unpack[_Request]) -> object:
+        return response
+
+    def client(**_kwargs: str) -> object:
+        return SimpleNamespace(embeddings=SimpleNamespace(create=create))
+
+    import openai as openai_module
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-fake")
+    monkeypatch.setattr(openai_module, "OpenAI", client)
+    return OpenAIProvider().embed(["alpha"])
 
 
 class TestEntryPoints:
@@ -343,7 +399,7 @@ class TestDotenv:
         # Note: the module's ``_isolate_dotenv`` stub is *replaced* here
         # with the real implementation so the walk actually happens.
         monkeypatch.setattr(_dotenv, "find_dotenv", _real_find_dotenv)
-        (tmp_path / ".env").write_text("OPENROUTER_API_KEY=test", encoding="utf-8")
+        _ = (tmp_path / ".env").write_text("OPENROUTER_API_KEY=test", encoding="utf-8")
         child = tmp_path / "child" / "grandchild"
         child.mkdir(parents=True)
         monkeypatch.chdir(child)
@@ -370,8 +426,8 @@ class TestDotenv:
     ) -> None:
         """``load_into_environ`` populates the env from a .env file."""
         dotenv = tmp_path / ".env"
-        dotenv.write_text("OPENROUTER_API_KEY=sk-from-file", encoding="utf-8")
-        monkeypatch.setattr(_dotenv, "find_dotenv", lambda start=None: dotenv)
+        _ = dotenv.write_text("OPENROUTER_API_KEY=sk-from-file", encoding="utf-8")
+        monkeypatch.setattr(_dotenv, "find_dotenv", _always_finding(dotenv))
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         loaded = _dotenv.load_into_environ(("OPENROUTER_API_KEY",), start=tmp_path)
         assert loaded == dotenv
@@ -386,10 +442,10 @@ class TestDotenv:
     ) -> None:
         """An explicit env var is preserved when the file has a different value."""
         dotenv = tmp_path / ".env"
-        dotenv.write_text("OPENROUTER_API_KEY=from-file", encoding="utf-8")
-        monkeypatch.setattr(_dotenv, "find_dotenv", lambda start=None: dotenv)
+        _ = dotenv.write_text("OPENROUTER_API_KEY=from-file", encoding="utf-8")
+        monkeypatch.setattr(_dotenv, "find_dotenv", _always_finding(dotenv))
         monkeypatch.setenv("OPENROUTER_API_KEY", "from-env")
-        _dotenv.load_into_environ(("OPENROUTER_API_KEY",), start=tmp_path)
+        _ = _dotenv.load_into_environ(("OPENROUTER_API_KEY",), start=tmp_path)
         import os
 
         assert os.environ["OPENROUTER_API_KEY"] == "from-env"
@@ -401,7 +457,7 @@ class TestDotenv:
     ) -> None:
         """``ensure_loaded`` only loads the file once per start path."""
         dotenv = tmp_path / ".env"
-        dotenv.write_text("OPENROUTER_API_KEY=once", encoding="utf-8")
+        _ = dotenv.write_text("OPENROUTER_API_KEY=once", encoding="utf-8")
         calls = {"n": 0}
 
         def _spy(_start: Path | None = None) -> Path | None:
@@ -410,9 +466,9 @@ class TestDotenv:
 
         monkeypatch.setattr(_dotenv, "find_dotenv", _spy)
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-        _dotenv.ensure_loaded(start=tmp_path)
-        _dotenv.ensure_loaded(start=tmp_path)
-        _dotenv.ensure_loaded(start=tmp_path)
+        _ = _dotenv.ensure_loaded(start=tmp_path)
+        _ = _dotenv.ensure_loaded(start=tmp_path)
+        _ = _dotenv.ensure_loaded(start=tmp_path)
         assert calls["n"] == 1
 
     @staticmethod
@@ -432,7 +488,7 @@ class TestDotenv:
         of cwd / monkeypatched walk behaviour.
         """
         dotenv = tmp_path / ".env"
-        dotenv.write_text("OPENROUTER_API_KEY=once", encoding="utf-8")
+        _ = dotenv.write_text("OPENROUTER_API_KEY=once", encoding="utf-8")
         calls = {"n": 0}
 
         def _spy(_start: Path | None = None) -> Path | None:
@@ -444,30 +500,30 @@ class TestDotenv:
 
         start = tmp_path
         # First call walks; subsequent calls with the same start are cached.
-        _dotenv.ensure_loaded(start=start)
-        _dotenv.ensure_loaded(start=start)
-        _dotenv.ensure_loaded(start=start)
+        _ = _dotenv.ensure_loaded(start=start)
+        _ = _dotenv.ensure_loaded(start=start)
+        _ = _dotenv.ensure_loaded(start=start)
         assert calls["n"] == 1
 
         # Resetting the cache for *start* should allow one more walk.
         _dotenv.reset_cache_for(start)
-        _dotenv.ensure_loaded(start=start)
+        _ = _dotenv.ensure_loaded(start=start)
         assert calls["n"] == 2
 
         # Without a second reset, the new entry is cached again.
-        _dotenv.ensure_loaded(start=start)
+        _ = _dotenv.ensure_loaded(start=start)
         assert calls["n"] == 2
 
         # And a different start is cached independently — resetting one
         # must not affect the other.
         other_start = tmp_path / "other"
         other_start.mkdir()
-        _dotenv.ensure_loaded(start=other_start)
-        _dotenv.ensure_loaded(start=other_start)
+        _ = _dotenv.ensure_loaded(start=other_start)
+        _ = _dotenv.ensure_loaded(start=other_start)
         assert calls["n"] == 3
         _dotenv.reset_cache_for(start)
-        _dotenv.ensure_loaded(start=start)  # walks again
-        _dotenv.ensure_loaded(start=other_start)  # still cached
+        _ = _dotenv.ensure_loaded(start=start)  # walks again
+        _ = _dotenv.ensure_loaded(start=other_start)  # still cached
         assert calls["n"] == 4
 
     @staticmethod
@@ -477,7 +533,7 @@ class TestDotenv:
     ) -> None:
         """``reset_cache()`` (no arg) wipes every cached start."""
         dotenv = tmp_path / ".env"
-        dotenv.write_text("OPENROUTER_API_KEY=initial", encoding="utf-8")
+        _ = dotenv.write_text("OPENROUTER_API_KEY=initial", encoding="utf-8")
         calls = {"n": 0}
 
         def _spy(start: Path | None = None) -> Path | None:
@@ -488,11 +544,11 @@ class TestDotenv:
         monkeypatch.setattr(_dotenv, "find_dotenv", _spy)
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
-        _dotenv.ensure_loaded(start=tmp_path)  # cached
-        _dotenv.ensure_loaded(start=tmp_path)  # cached
+        _ = _dotenv.ensure_loaded(start=tmp_path)  # cached
+        _ = _dotenv.ensure_loaded(start=tmp_path)  # cached
         assert calls["n"] == 1
         _dotenv.reset_cache()
-        _dotenv.ensure_loaded(start=tmp_path)  # re-walked
+        _ = _dotenv.ensure_loaded(start=tmp_path)  # re-walked
         assert calls["n"] == 2
 
     @staticmethod
@@ -502,8 +558,8 @@ class TestDotenv:
     ) -> None:
         """``is_configured()`` triggers the lazy .env load."""
         dotenv = tmp_path / ".env"
-        dotenv.write_text("OPENROUTER_API_KEY=sk-from-file", encoding="utf-8")
-        monkeypatch.setattr(_dotenv, "find_dotenv", lambda start=None: dotenv)
+        _ = dotenv.write_text("OPENROUTER_API_KEY=sk-from-file", encoding="utf-8")
+        monkeypatch.setattr(_dotenv, "find_dotenv", _always_finding(dotenv))
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         assert OpenAIProvider().is_configured() is True
         import os

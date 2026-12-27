@@ -182,7 +182,7 @@ def reset_cache_for(start: Path | None) -> None:
         The directory the cache was keyed on (must match what was
         passed to ``ensure_loaded``). ``None`` clears the cwd entry.
     """
-    _loaded_for.pop(_cache_key(start), None)
+    _ = _loaded_for.pop(_cache_key(start), None)
 
 
 __all__ = [

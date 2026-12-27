@@ -12,7 +12,8 @@ Everything else — client construction, batching, response parsing,
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, ClassVar
+from abc import ABC
+from typing import TYPE_CHECKING, ClassVar, TypeGuard
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,7 +31,7 @@ _OPENROUTER_KEY_URL: str = "https://openrouter.ai/keys"
 _KEY_ENVS: tuple[str, ...] = ("OPENROUTER_API_KEY", "JINA_API_KEY")
 
 
-class OpenAICompatProvider:
+class OpenAICompatProvider(ABC):
     """Base class for OpenRouter-routed OpenAI-compatible providers.
 
     Subclasses must set ``name``, ``model_id``, ``max_tokens``,
@@ -147,8 +148,19 @@ class OpenAICompatProvider:
         # Lazy import: avoid the filesystem touch on simple imports
         from pykissembed_cloud.dotenv import ensure_loaded
 
-        ensure_loaded(_KEY_ENVS)
+        _ = ensure_loaded(_KEY_ENVS)
         return bool(os.environ.get(self.api_key_env))
+
+
+def _is_list(value: object) -> TypeGuard[list[object]]:
+    """Return whether *value* is a list, assuming nothing about its items.
+
+    Returns
+    -------
+    bool
+        ``True`` for a list of any items.
+    """
+    return isinstance(value, list)
 
 
 def _extract_embeddings(response: object) -> list[list[float]]:
@@ -163,15 +175,25 @@ def _extract_embeddings(response: object) -> list[list[float]]:
         One vector per response item, in the same order as the input batch.
         Returns an empty list if the response has no ``data`` attribute or
         if ``data`` is not a list.
+
+    Raises
+    ------
+    TypeError
+        If a vector holds anything but numbers.
     """
     data = getattr(response, "data", None)
-    if not isinstance(data, list):
+    if not _is_list(data):
         return []
     out: list[list[float]] = []
     for item in data:
         vec = getattr(item, "embedding", None)
-        if isinstance(vec, list):
-            out.append([float(x) for x in vec])
+        if not _is_list(vec):
+            continue
+        numbers = [float(x) for x in vec if isinstance(x, int | float)]
+        if len(numbers) != len(vec):
+            msg = "embedding API returned a non-numeric vector"
+            raise TypeError(msg)
+        out.append(numbers)
     return out
 
 
