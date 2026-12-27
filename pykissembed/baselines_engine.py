@@ -100,17 +100,19 @@ class V1Envelope(TypedDict):
 
 
 def is_baseline_data(value: object) -> TypeGuard[dict[str, JsonValue]]:
-    """Return whether *value* is a JSON object, checked down to its leaves.
+    """Return whether *value* is a dict that holds only JSON values at every depth.
 
     Parameters
     ----------
     value : object
-        Decoded JSON to validate.
+        Candidate baseline payload, usually decoded JSON.
 
     Returns
     -------
     bool
-        ``True`` for every JSON object; ``False`` for any other JSON value.
+        ``True`` if *value* is a dict, every dict in it has only string keys,
+        and every other value in it is a list, string, number, boolean or
+        ``None``. ``False`` otherwise.
     """
     if not is_json_object(value):
         return False

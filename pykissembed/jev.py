@@ -896,24 +896,12 @@ def _stored_answer(key: tuple[str, str], conn: sqlite3.Connection) -> tuple[obje
     -------
     tuple[object, object] | None
         The response text and the model that gave it, or ``None`` on a miss.
-
-    Raises
-    ------
-    TypeError
-        If the connection returns rows in another form than plain tuples.
     """
-    fetchone: Callable[[], object] = conn.execute(
+    rows = conn.execute(
         "SELECT response, model FROM jev_responses WHERE state_hash = ? AND question_hash = ?", key
-    ).fetchone
-    match fetchone():
-        case None:
-            return None
-        case (object() as response, object() as model):
-            return response, model
-        case row:
-            # Never a miss: that would pay for the same answer again.
-            msg = f"unexpected cache row: {row!r}"
-            raise TypeError(msg)
+    )
+    row: tuple[object, object] | None = next(rows, None)
+    return None if row is None else (row[0], row[1])
 
 
 def stored_model(

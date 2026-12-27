@@ -38,7 +38,7 @@ from pykissembed.similarity.embeddings import requests_api
 
 if TYPE_CHECKING:
     import sqlite3
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
     from pathlib import Path
 
     from pykissembed.config import PyqtestConfig
@@ -187,28 +187,15 @@ class OpenRouterDrafter:
         dict[str, str] | None
             Drafts by slot id, or ``None`` when the reply is invalid, the
             request fails, or the call budget is spent.
-
-        Raises
-        ------
-        TypeError
-            If the connection returns rows in another form than plain tuples.
         """
         body = self._body(source, slots)
         key = compute_content_hash(canonical_json({"v": PROMPT_VERSION, "body": body}))
-        fetchone: Callable[[], object] = self.conn.execute(
-            "SELECT response FROM docfix_drafts WHERE key = ?", (key,)
-        ).fetchone
+        rows = self.conn.execute("SELECT response FROM docfix_drafts WHERE key = ?", (key,))
+        row: tuple[str] | None = next(rows, None)
         # Cached replies are re-validated, so tightening the rules applies
         # retroactively without paying for new requests.
-        match fetchone():
-            case None:
-                pass
-            case (str() | bytes() as cached,):
-                return validate_drafts(load_json(cached), slots)
-            case row:
-                # Never a miss: that would pay for the same draft again.
-                msg = f"unexpected cache row: {row!r}"
-                raise TypeError(msg)
+        if row is not None:
+            return validate_drafts(load_json(row[0]), slots)
         # Cache hits are free; only live requests count against the budget.
         if self.calls >= self.max_calls:
             return None
