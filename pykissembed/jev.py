@@ -11,25 +11,30 @@ import time
 import warnings
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.client import responses as http_phrases
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pykissembed import lang_ts
 from pykissembed._http_retry import is_retryable_http_error as _is_retryable_http_error
+from pykissembed._http_retry import is_retryable_status as _is_retryable_status
 from pykissembed.config import get_config
 from pykissembed.paths import is_test_path, iter_source_files, warn_non_utf8
 from pykissembed.similarity.ast_helpers import compute_content_hash
-from pykissembed.similarity.embeddings import requests_api
+from pykissembed.similarity.embeddings import is_str_object_dict, requests_api
 from pykissembed.wrapper_analysis import decorator_name
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from pykissembed.config import PyqtestConfig
 
 JEV_MODEL = "perplexity/pplx-decider-v1.3:free"
+# Asked once, and only after every attempt with ``JEV_MODEL`` has failed.
+JEV_FALLBACK_MODEL = "perplexity/pplx-decider-flash-v1.3:free"
+JEV_MODELS_LABEL = f"{JEV_MODEL} or fallback {JEV_FALLBACK_MODEL}"
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 API_KEY_ENV = "OPENROUTER_API_KEY"
 REQUEST_TIMEOUT = 60.0
@@ -39,7 +44,10 @@ REQUEST_TIMEOUT = 60.0
 # the best), so the expected value says little about the code.
 LOW_CONFIDENCE = 0.2
 RETRY_DELAYS = (1.0, 2.0, 4.0)
+# OpenRouter reports its own timeouts as 408.
+_RETRY_STATUSES = frozenset({408})
 MAX_STATE_CHARS = 12000
+_MAX_REASON_CHARS = 250
 _PY_ONLY = frozenset({".py"})
 
 type Grade = tuple[float, float | None]
@@ -245,7 +253,8 @@ def _load_api_key() -> str | None:
         environment always wins over the ``.env`` fallback, and only a
         ``KEY=VALUE`` line match is honored.
     """
-    api_key = os.environ.get(API_KEY_ENV)
+    # Stripped, so the key matches the text an API error might quote.
+    api_key = os.environ.get(API_KEY_ENV, "").strip()
     if not api_key:
         env_file = get_config().root / ".env"
         if env_file.exists():
@@ -582,14 +591,343 @@ def open_cache(config: PyqtestConfig) -> sqlite3.Connection:
     return conn
 
 
-def ask_jev[T](
+class UngradedError(RuntimeError):
+    """Jev gave no usable grade; the message says why in one line."""
+
+
+def _json_body(response: object) -> object:
+    """Decode a response body, treating anything but JSON as empty.
+
+    Parameters
+    ----------
+    response : object
+        HTTP response, or a test double with a ``json`` method.
+
+    Returns
+    -------
+    object
+        The decoded body, or ``None`` when there is none to decode.
+    """
+    decode = getattr(response, "json", None)
+    try:
+        return decode() if callable(decode) else None
+    except (ValueError, RecursionError):
+        # Also used while reporting a failure, where nothing may escape.
+        return None
+
+
+def _describe_error(code: int, message: str) -> str:
+    """Name an OpenRouter error by its code and the best available text.
+
+    Parameters
+    ----------
+    code : int
+        HTTP status, or the code of an error body sent with status 200.
+    message : str
+        OpenRouter's own message; may be empty.
+
+    Returns
+    -------
+    str
+        One-line reason. The standard phrase is included because OpenRouter's
+        message can be as vague as "Provider returned error".
+    """
+    phrase = http_phrases.get(code)
+    name = f"OpenRouter error {code}" + (f" ({phrase})" if phrase else "")
+    return f"{name}: {message}" if message else name
+
+
+def _error_body(payload: object) -> tuple[int | None, str]:
+    """Read the code and message of an OpenRouter error body.
+
+    Parameters
+    ----------
+    payload : object
+        Decoded response body; untrusted shape.
+
+    Returns
+    -------
+    tuple[int | None, str]
+        The error code, or ``None`` when absent, and its text on one line.
+    """
+    error = payload.get("error") if is_str_object_dict(payload) else None
+    if not is_str_object_dict(error):
+        return None, ""
+    code, message = error.get("code"), error.get("message")
+    text = " ".join(message.split()) if isinstance(message, str) else ""
+    return code if isinstance(code, int) else None, text
+
+
+def _explain_exception(exc: Exception, timeout_error: type[Exception]) -> str:
+    """Describe a failed request without quoting the exception itself.
+
+    Parameters
+    ----------
+    exc : Exception
+        Failure raised while sending the request.
+    timeout_error : type[Exception]
+        Timeout exception type of the HTTP client.
+
+    Returns
+    -------
+    str
+        One-line reason.
+    """
+    if isinstance(exc, timeout_error):
+        return f"no reply within {REQUEST_TIMEOUT:g}s"
+    response = getattr(exc, "response", None)
+    status: object = getattr(response, "status_code", None)
+    if not isinstance(status, int):
+        # Name the type only: an invalid-header error quotes the API key.
+        return f"request failed ({type(exc).__name__})"
+    return _describe_error(status, _error_body(_json_body(response))[1])
+
+
+def _may_recover(exc: Exception, timeout_error: type[Exception]) -> bool:
+    """Classify a failed request as worth sending again.
+
+    Parameters
+    ----------
+    exc : Exception
+        Failure raised while sending the request.
+    timeout_error : type[Exception]
+        Timeout exception type of the HTTP client.
+
+    Returns
+    -------
+    bool
+        Whether it is a timeout, a dropped connection, a rate limit or a
+        server failure.
+    """
+    # requests also raises a stalled or cut-off reply as a connection failure.
+    # Its errors for a malformed URL or header are ValueErrors: those are final.
+    dropped = (
+        isinstance(exc, OSError)
+        and not isinstance(exc, ValueError)
+        and getattr(exc, "response", None) is None
+    )
+    return dropped or _is_retryable_http_error(exc, timeout_error, extra_statuses=_RETRY_STATUSES)
+
+
+def _send_question(post: Callable[..., object], body: dict[str, object], api_key: str) -> object:
+    """Send one Decisions request and decode its reply.
+
+    Parameters
+    ----------
+    post : Callable[..., object]
+        The HTTP client's ``post`` function; it raises on transport failures.
+    body : dict[str, object]
+        Complete Decisions request.
+    api_key : str
+        OpenRouter key.
+
+    Returns
+    -------
+    object
+        The decoded reply, or ``None`` when it is not JSON.
+    """
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    response = post(DECISIONS_URL, headers=headers, json=body, timeout=REQUEST_TIMEOUT)
+    raise_for_status = getattr(response, "raise_for_status", None)
+    if callable(raise_for_status):
+        _ = raise_for_status()
+    return _json_body(response)
+
+
+def _request_answer[T](
+    post: Callable[..., object],
+    timeout_error: type[Exception],
+    body: dict[str, object],
+    *,
+    parse: Callable[[object], T | None],
+    api_key: str,
+    delays: Iterable[float],
+) -> tuple[T, str]:
+    """Request one decision from one model, asking again while that may help.
+
+    Parameters
+    ----------
+    post : Callable[..., object]
+        The HTTP client's ``post`` function.
+    timeout_error : type[Exception]
+        Timeout exception type of the HTTP client.
+    body : dict[str, object]
+        Complete Decisions request.
+    parse : Callable[[object], T | None]
+        Consumer-specific parser; ``None`` marks an answer as unusable.
+    api_key : str
+        OpenRouter key.
+    delays : Iterable[float]
+        Seconds to wait before each further attempt; empty allows only one.
+
+    Returns
+    -------
+    tuple[T, str]
+        The parsed answer and the response text to store.
+
+    Raises
+    ------
+    UngradedError
+        If no attempt returns a usable answer.
+    """
+    waits = iter(delays)
+    attempts = 0
+    while True:
+        attempts += 1
+        try:
+            payload = _send_question(post, body, api_key)
+            answer = parse(payload)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            reason = _explain_exception(exc, timeout_error)
+            retry = _may_recover(exc, timeout_error)
+        else:
+            if answer is not None:
+                return answer, canonical_json(payload)
+            # OpenRouter sends status 200 with an error body when a request
+            # fails after it was accepted.
+            code, message = _error_body(payload)
+            if code is None:
+                reason = "the answer has no usable score" + (f": {message}" if message else "")
+                retry = True
+            else:
+                reason = _describe_error(code, message)
+                retry = _is_retryable_status(code, _RETRY_STATUSES)
+        delay = next(waits, None) if retry else None
+        if delay is None:
+            # Remove the key before clipping, which could leave part of it.
+            reason = reason.replace(api_key, "[API key]")[:_MAX_REASON_CHARS]
+            raise UngradedError(reason + (f" (tried {attempts} times)" if attempts > 1 else ""))
+        time.sleep(delay)
+
+
+def _ask_models[T](
+    state: dict[str, str],
+    questions: dict[str, dict[str, object]],
+    *,
+    parse: Callable[[object], T | None],
+    api_key: str,
+) -> tuple[T, str, str]:
+    """Ask the main model and, only once it has failed, the fallback model.
+
+    Parameters
+    ----------
+    state : dict[str, str]
+        Source to grade, as sent to the API.
+    questions : dict[str, dict[str, object]]
+        Complete Decisions question payload.
+    parse : Callable[[object], T | None]
+        Consumer-specific parser; ``None`` marks an answer as unusable.
+    api_key : str
+        OpenRouter key.
+
+    Returns
+    -------
+    tuple[T, str, str]
+        The parsed answer, the response text to store, and the model that gave it.
+
+    Raises
+    ------
+    UngradedError
+        If neither model returns a usable answer; the message covers both.
+    """
+    try:
+        post, timeout_error, _ = requests_api()
+    except (ImportError, TypeError) as exc:
+        msg = "the requests package is unavailable"
+        raise UngradedError(msg) from exc
+    reasons: list[str] = []
+    for model, delays in ((JEV_MODEL, RETRY_DELAYS), (JEV_FALLBACK_MODEL, ())):
+        try:
+            answer, response_text = _request_answer(
+                post,
+                timeout_error,
+                {"model": model, "state": state, "questions": questions},
+                parse=parse,
+                api_key=api_key,
+                delays=delays,
+            )
+        except UngradedError as exc:
+            reasons.append(f"{model}: {exc}")
+        else:
+            return answer, response_text, model
+    raise UngradedError("; ".join(reasons))
+
+
+def _cache_key(payload: dict[str, str], questions: dict[str, dict[str, object]]) -> tuple[str, str]:
+    """Return the cache key of one question about one state.
+
+    Parameters
+    ----------
+    payload : dict[str, str]
+        State as sent to the API.
+    questions : dict[str, dict[str, object]]
+        Complete Decisions question payload.
+
+    Returns
+    -------
+    tuple[str, str]
+        ``(state_hash, question_hash)``.
+    """
+    # The model belongs in the question key: a model upgrade re-grades every
+    # symbol even when source and rubric text stay exactly the same.
+    return (
+        compute_content_hash(canonical_json(payload)),
+        compute_content_hash(canonical_json({"model": JEV_MODEL, "questions": questions})),
+    )
+
+
+def _stored_answer(key: tuple[str, str], conn: sqlite3.Connection) -> tuple[object, object] | None:
+    """Look up one stored answer.
+
+    Parameters
+    ----------
+    key : tuple[str, str]
+        The result of :func:`_cache_key`.
+    conn : sqlite3.Connection
+        Shared response cache.
+
+    Returns
+    -------
+    tuple[object, object] | None
+        The response text and the model that gave it, or ``None`` on a miss.
+    """
+    row = conn.execute(
+        "SELECT response, model FROM jev_responses WHERE state_hash = ? AND question_hash = ?", key
+    ).fetchone()
+    return None if row is None else (row[0], row[1])
+
+
+def stored_model(
+    state: SymbolState, questions: dict[str, dict[str, object]], conn: sqlite3.Connection
+) -> str | None:
+    """Return which model gave the stored grade of one symbol.
+
+    Parameters
+    ----------
+    state : SymbolState
+        Graded source.
+    questions : dict[str, dict[str, object]]
+        Complete Decisions question payload.
+    conn : sqlite3.Connection
+        Shared response cache.
+
+    Returns
+    -------
+    str | None
+        ``JEV_MODEL`` or ``JEV_FALLBACK_MODEL``; ``None`` without a stored grade.
+    """
+    answer = _stored_answer(_cache_key(state_payload(state), questions), conn)
+    return None if answer is None else str(answer[1])
+
+
+def require_grade[T](
     state: SymbolState,
     questions: dict[str, dict[str, object]],
     *,
     parse: Callable[[object], T | None],
     api_key: str | None,
     conn: sqlite3.Connection,
-) -> T | None:
+) -> T:
     """Grade one symbol from cache, or query and cache a valid Jev response.
 
     Parameters
@@ -608,70 +946,75 @@ def ask_jev[T](
 
     Returns
     -------
-    T | None
-        Parsed result, or ``None`` if a response is unavailable or invalid.
+    T
+        Parsed result.
+
+    Raises
+    ------
+    UngradedError
+        If a response is unavailable or invalid.
     """
     payload = state_payload(state)
-    # The model belongs in the question key: a model upgrade re-grades every
-    # symbol even when source and rubric text stay exactly the same.
-    state_hash = compute_content_hash(canonical_json(payload))
-    question_hash = compute_content_hash(
-        canonical_json({"model": JEV_MODEL, "questions": questions})
-    )
-    row = conn.execute(
-        "SELECT response FROM jev_responses WHERE state_hash = ? AND question_hash = ?",
-        (state_hash, question_hash),
-    ).fetchone()
+    key = _cache_key(payload, questions)
+    row = _stored_answer(key, conn)
     if row is not None:
         # Parse the raw response on every read, so a parser correction does not
-        # require another paid request for the same state and question.
+        # require another paid request for the same state and question. A stored
+        # answer that no longer parses counts as a miss and is asked for again.
         try:
-            return parse(json.loads(row[0]))
+            stored = parse(json.loads(str(row[0])))
         except json.JSONDecodeError:
-            return None
+            stored = None
+        if stored is not None:
+            return stored
     if not api_key:
         # The cache is read before the key is checked, so offline and
         # cache-only runs still grade every cached symbol.
-        return None
+        msg = "no stored grade"
+        raise UngradedError(msg)
+    answer, response_text, model = _ask_models(payload, questions, parse=parse, api_key=api_key)
+    # Each paid, valid response is durable before the next symbol; an
+    # interrupted audit therefore keeps completed work. A fallback grade is
+    # stored under the same key, so later runs give the same result; only the
+    # model column tells them apart.
+    _ = conn.execute(
+        "INSERT OR REPLACE INTO jev_responses "
+        "(state_hash, question_hash, model, response, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (*key, model, response_text, datetime.now(UTC).isoformat()),
+    )
+    conn.commit()
+    return answer
+
+
+def ask_jev[T](
+    state: SymbolState,
+    questions: dict[str, dict[str, object]],
+    *,
+    parse: Callable[[object], T | None],
+    api_key: str | None,
+    conn: sqlite3.Connection,
+) -> T | None:
+    """Grade one symbol like :func:`require_grade`, without the reason for a miss.
+
+    Parameters
+    ----------
+    state : SymbolState
+        Source to grade.
+    questions : dict[str, dict[str, object]]
+        Complete Decisions question payload.
+    parse : Callable[[object], T | None]
+        Consumer-specific parser; ``None`` marks a response as invalid.
+    api_key : str | None
+        OpenRouter key; ``None`` allows cache hits only.
+    conn : sqlite3.Connection
+        Shared response cache.
+
+    Returns
+    -------
+    T | None
+        Parsed result, or ``None`` if a response is unavailable or invalid.
+    """
     try:
-        post, timeout_error, _ = requests_api()
-    except (ImportError, TypeError):
+        return require_grade(state, questions, parse=parse, api_key=api_key, conn=conn)
+    except UngradedError:
         return None
-    body: dict[str, object] = {"model": JEV_MODEL, "state": payload, "questions": questions}
-    auth_headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    for attempt in range(len(RETRY_DELAYS) + 1):
-        try:
-            response = post(DECISIONS_URL, headers=auth_headers, json=body, timeout=REQUEST_TIMEOUT)
-            raise_for_status = getattr(response, "raise_for_status", None)
-            if callable(raise_for_status):
-                _ = raise_for_status()
-            decode = getattr(response, "json", None)
-            if not callable(decode):
-                return None
-            decoded = decode()
-            score = parse(decoded)
-            if score is not None:
-                # Each paid, valid response is durable before the next symbol;
-                # an interrupted audit therefore keeps completed work.
-                _ = conn.execute(
-                    "INSERT OR REPLACE INTO jev_responses "
-                    "(state_hash, question_hash, model, response, updated_at) VALUES (?, ?, ?, ?, ?)",
-                    (
-                        state_hash,
-                        question_hash,
-                        JEV_MODEL,
-                        canonical_json(decoded),
-                        datetime.now(UTC).isoformat(),
-                    ),
-                )
-                conn.commit()
-        except (OSError, ValueError, TypeError, AttributeError) as exc:
-            # Retry timeouts, 429s and 5xx responses after each RETRY_DELAYS
-            # pause; any other failure leaves the symbol ungraded.
-            if attempt < len(RETRY_DELAYS) and _is_retryable_http_error(exc, timeout_error):
-                time.sleep(RETRY_DELAYS[attempt])
-                continue
-            return None
-        else:
-            return score
-    return None

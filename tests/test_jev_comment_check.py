@@ -141,7 +141,7 @@ def test_failure_header_names_bar_and_model(
 
     assert str(failure.value).splitlines()[0] == (
         "Jev comment audit: 1 symbol(s) at or below level 2.25 "
-        f"(0 ungraded; model {jev.JEV_MODEL})."
+        f"(0 ungraded; model {jev.JEV_MODELS_LABEL})."
     )
 
 

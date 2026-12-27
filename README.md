@@ -301,16 +301,22 @@ share the core workflow, or consolidate. Thin entry points that already delegate
 to the same implementation score 0. A pair fails at or above
 `consolidation_fail_score` in `tests/baselines/similarity.json` (default `1.0`),
 and the failure explains the decision. A grade with confidence below `0.35`
-only warns, at any score. A pair stays failed when Jev is unavailable, or when
+only warns, at any score. A pair stays failed when Jev gives no grade, or when
 it scores below the bar without a confidence, so set `OPENROUTER_API_KEY` to
-review new pairs.
+review new pairs. The report lists a pair without a grade as "Ungraded" and says
+why, for example a rate limit, a timeout or an answer without a usable score.
 
 The review sends each flagged function's source and a few call sites to
-OpenRouter's `perplexity/pplx-decider-v1.3:free` model. It sends nothing when
-`-m` excludes `jev`, or with `--cached-only` or `cached_only = true`, and uses
-only stored decisions instead. Those decisions live in the git-ignored
-`tests/baselines/jev_cache.sqlite3`, so CI needs that cache or a key to clear a
-flagged pair.
+OpenRouter's `perplexity/pplx-decider-v1.3:free` model. After a timeout, a
+dropped connection, a rate limit, a server error or an answer without a usable
+score, it asks that model up to three more times. If the model still gives no
+grade, it asks `perplexity/pplx-decider-flash-v1.3:free` once. An error that a
+retry cannot fix goes straight to the second model. The docstring and comment
+audits do the same. A grade from either model is stored and reused. The review
+sends nothing when `-m` excludes `jev`, or with `--cached-only` or
+`cached_only = true`, and uses only stored decisions instead. Those decisions
+live in the git-ignored `tests/baselines/jev_cache.sqlite3`, so CI needs that
+cache or a key to clear a flagged pair.
 
 ### Prerequisites
 

@@ -15,7 +15,7 @@ import pytest
 
 from pykissembed.baselines_engine import locked_envelope, save_envelope
 from pykissembed.jev import (
-    JEV_MODEL,
+    JEV_MODELS_LABEL,
     extract_symbol_states,
     is_low_confidence,
     load_api_key,
@@ -220,7 +220,7 @@ def run_audit(
         uncertain_detail, bar_note = spec.bar_text(envelope.data)
         failure_header = (
             f"{spec.label}: {len(failures)} symbol(s) {spec.failure_verb}{uncertain_detail} "
-            f"({ungraded} ungraded; model {JEV_MODEL}{bar_note}).{spec.failure_footer}"
+            f"({ungraded} ungraded; model {JEV_MODELS_LABEL}{bar_note}).{spec.failure_footer}"
         )
         report_audit(
             spec.label,

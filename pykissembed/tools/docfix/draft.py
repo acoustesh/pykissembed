@@ -20,6 +20,7 @@ from pykissembed._http_retry import is_retryable_http_error
 from pykissembed.baselines_engine import load_envelope
 from pykissembed.checks.jev_docstring_audit import (
     BASELINE_FILENAME,
+    grading_model,
     is_failing,
     min_score_for,
     symbol_grade,
@@ -307,12 +308,10 @@ class JevGrader:
         str
             ``""`` to keep the rewrite; otherwise a reason naming both levels.
         """
-        state = state_for(new, updated, key)
+        old_state, state = state_for(old, original, key), state_for(new, updated, key)
         # Only levels are compared: low confidence excuses a gate failure,
         # not a regression introduced by the rewrite.
-        old_grade = symbol_grade(
-            state_for(old, original, key), api_key=self.api_key, conn=self.conn
-        )
+        old_grade = symbol_grade(old_state, api_key=self.api_key, conn=self.conn)
         new_grade = symbol_grade(state, api_key=self.api_key, conn=self.conn)
         before = None if old_grade is None else old_grade[0]
         after = None if new_grade is None else new_grade[0]
@@ -323,6 +322,11 @@ class JevGrader:
         # Nothing to regress from (e.g. an ungraded original): keep the fix.
         if before is None:
             return ""
+        # Each model scores on its own scale, so a difference between two
+        # models proves nothing either way. No model grades a missing docstring.
+        old_model = grading_model(old_state, self.conn)
+        if old_model is not None and old_model != grading_model(state, self.conn):
+            return "the rewrite and the original were graded by different models"
         if after < before - self.tolerance:
             return f"Jev level fell from {before:.2f} to {after:.2f}"
         if after < bar <= before:

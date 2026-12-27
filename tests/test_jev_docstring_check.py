@@ -247,7 +247,7 @@ def test_failure_header_names_bars_and_model(
     prefix, summary = str(failure.value).splitlines()[0].split(" symbol(s) ", maxsplit=1)
     assert prefix.startswith("Jev docstring audit: ")
     assert summary == (
-        f"scored below the minimum (0 ungraded; model {jev.JEV_MODEL}, "
+        f"scored below the minimum (0 ungraded; model {jev.JEV_MODELS_LABEL}, "
         "need level 3 for library code and 2.5 for tests). "
         "Adjust 'min_score' / 'test_min_score' in jev_docstring_audit.json "
         "to change the bars."

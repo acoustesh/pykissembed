@@ -19,15 +19,17 @@ from typing import TYPE_CHECKING
 
 from pykissembed.config import get_config
 from pykissembed.jev import (
-    JEV_MODEL,
+    API_KEY_ENV,
+    JEV_MODELS_LABEL,
     MAX_STATE_CHARS,
     SymbolState,
-    ask_jev,
+    UngradedError,
     grade_summary,
     load_api_key,
     open_cache,
     parse_grade,
     parse_noul,
+    require_grade,
 )
 from pykissembed.similarity.embeddings import is_str_object_dict
 from pykissembed.wrapper_analysis import parse_source_files
@@ -144,7 +146,9 @@ class _Verdict:
     evidence: tuple[float | None, ...]
 
 
-type _Row = tuple[_Pair, _Verdict | None]
+# A string stands in for a missing verdict and says why there is none.
+type _Outcome = _Verdict | str
+type _Row = tuple[_Pair, _Outcome]
 
 
 def _sort_key(func: FunctionInfo) -> _PairKey:
@@ -462,13 +466,13 @@ def _parse_verdict(payload: object) -> _Verdict | None:
     return _Verdict(grade, _distribution(payload), evidence)
 
 
-def _bucket(verdict: _Verdict | None, fail_score: float) -> str:
+def _bucket(verdict: _Outcome, fail_score: float) -> str:
     """Classify a verdict by its score, the bar, and Jev's confidence.
 
     Parameters
     ----------
-    verdict : _Verdict | None
-        Jev's verdict, or ``None`` when unavailable.
+    verdict : _Outcome
+        Jev's verdict, or why there is none.
     fail_score : float
         Lowest score that requires a change.
 
@@ -477,7 +481,7 @@ def _bucket(verdict: _Verdict | None, fail_score: float) -> str:
     str
         The report bucket for this pair.
     """
-    if verdict is None:
+    if isinstance(verdict, str):
         return _UNGRADED
     score, confidence = verdict.grade
     # An unknown confidence is not evidence of doubt, and it cannot clear a pair.
@@ -528,15 +532,15 @@ def _format_evidence(verdict: _Verdict) -> str:
     return "; ".join(parts)
 
 
-def _format_pair(pair: _Pair, verdict: _Verdict | None, fail_score: float) -> str:
+def _format_pair(pair: _Pair, verdict: _Outcome, fail_score: float) -> str:
     """Render one failed pair with its explanation.
 
     Parameters
     ----------
     pair : _Pair
         Failed pair.
-    verdict : _Verdict | None
-        Jev's verdict, or ``None`` when ungraded.
+    verdict : _Outcome
+        Jev's verdict, or why there is none.
     fail_score : float
         Lowest score that requires a change.
 
@@ -546,7 +550,9 @@ def _format_pair(pair: _Pair, verdict: _Verdict | None, fail_score: float) -> st
         A multi-line report entry.
     """
     lines = [_pair_title(pair)]
-    if verdict is not None:
+    if isinstance(verdict, str):
+        lines.append(f"  No grade: {verdict}")
+    else:
         lines.append(f"  Decision: {grade_summary(verdict.grade, _LEVELS, f'<{fail_score:g}')}")
         if verdict.distribution:
             shares = zip(_LEVEL_NAMES, verdict.distribution, strict=True)
@@ -563,7 +569,7 @@ def _row_score(row: _Row) -> float:
     Parameters
     ----------
     row : _Row
-        Pair and optional verdict.
+        Pair and its outcome.
 
     Returns
     -------
@@ -571,7 +577,7 @@ def _row_score(row: _Row) -> float:
         The graded score, or zero when ungraded.
     """
     verdict = row[1]
-    return 0.0 if verdict is None else verdict.grade[0]
+    return 0.0 if isinstance(verdict, str) else verdict.grade[0]
 
 
 def _warn_passing_pairs(grouped: dict[str, list[_Row]], fail_score: float) -> None:
@@ -590,7 +596,7 @@ def _warn_passing_pairs(grouped: dict[str, list[_Row]], fail_score: float) -> No
             f"{_pair_title(pair)} — {grade_summary(verdict.grade, _LEVELS, f'<{fail_score:g}')}"
             for pair, verdict in grouped[_CLEARED]
             # Cleared rows always have a verdict; this only narrows the type.
-            if verdict is not None
+            if not isinstance(verdict, str)
         ]
         messages.append(
             f"Jev consolidation review: {len(cleared)} flagged pair(s) cleared:\n"
@@ -618,7 +624,7 @@ def _build_report(rows: list[_Row], fail_score: float, note: str | None) -> str 
     Parameters
     ----------
     rows : list[_Row]
-        Every reviewed pair with its verdict.
+        Every reviewed pair with its outcome.
     fail_score : float
         Lowest score that requires a change.
     note : str | None
@@ -645,14 +651,14 @@ def _build_report(rows: list[_Row], fail_score: float, note: str | None) -> str 
     ]
     header = (
         f"Jev consolidation review: {failed} of {len(rows)} flagged pair(s) remain failed "
-        f"(model {JEV_MODEL})."
+        f"(model {JEV_MODELS_LABEL})."
     )
     return "\n\n".join([header, *([note] if note else []), *sections])
 
 
 def _grade_pairs(
-    pairs: list[_Pair], modules: _Modules, config: PyqtestConfig, api_key: str | None
-) -> tuple[list[_Verdict | None], str | None]:
+    pairs: list[_Pair], modules: _Modules, config: PyqtestConfig, *, cached_only: bool
+) -> tuple[list[_Outcome], str | None]:
     """Grade pairs in order, leaving the rest ungraded if the review must stop.
 
     Parameters
@@ -663,17 +669,19 @@ def _grade_pairs(
         Parsed project modules.
     config : PyqtestConfig
         Active project configuration.
-    api_key : str | None
-        OpenRouter key, or ``None`` for stored decisions only.
+    cached_only : bool
+        Use stored decisions only.
 
     Returns
     -------
-    tuple[list[_Verdict | None], str | None]
-        One verdict per pair, and why the review stopped early, if it did.
+    tuple[list[_Outcome], str | None]
+        One outcome per pair, and why the review stopped early, if it did.
     """
-    verdicts: list[_Verdict | None] = []
+    outcomes: list[_Outcome] = []
     note: str | None = None
-    active_key = api_key
+    # Without a key, stored decisions are still used and misses stay failed.
+    active_key = None if cached_only else load_api_key()
+    offline = "this run uses only stored grades" if cached_only else f"{API_KEY_ENV} is not set"
     deadline = time.monotonic() + _REVIEW_BUDGET_SECONDS
     try:
         with closing(open_cache(config)) as conn:
@@ -681,16 +689,22 @@ def _grade_pairs(
                 if active_key and time.monotonic() >= deadline:
                     # Later pairs can still use stored decisions.
                     active_key = None
+                    offline = "the time budget was already spent"
                     note = f"Review stopped new requests at its {_REVIEW_BUDGET_SECONDS:g}s time budget."
                 state = _pair_state(pair, modules, config.root)
-                verdicts.append(
-                    ask_jev(state, _QUESTIONS, parse=_parse_verdict, api_key=active_key, conn=conn)
-                )
+                try:
+                    outcomes.append(
+                        require_grade(
+                            state, _QUESTIONS, parse=_parse_verdict, api_key=active_key, conn=conn
+                        )
+                    )
+                except UngradedError as exc:
+                    outcomes.append(str(exc) if active_key else f"{exc}, and {offline}")
     except (sqlite3.Error, OSError) as exc:
         # Keep the failure report: the flagged pairs matter more than the cache.
         note = f"Jev cache unavailable: {exc}"
-    verdicts.extend([None] * (len(pairs) - len(verdicts)))
-    return verdicts, note
+    outcomes.extend(["the Jev cache is unavailable"] * (len(pairs) - len(outcomes)))
+    return outcomes, note
 
 
 def triage_flagged_pairs(
@@ -724,7 +738,5 @@ def triage_flagged_pairs(
     if not pairs:
         return None
     config = get_config()
-    # Without a key, stored decisions are still used and misses stay failed.
-    api_key = None if cached_only else load_api_key()
-    verdicts, note = _grade_pairs(pairs, parse_source_files(paths), config, api_key)
-    return _build_report(list(zip(pairs, verdicts, strict=True)), fail_score, note)
+    outcomes, note = _grade_pairs(pairs, parse_source_files(paths), config, cached_only=cached_only)
+    return _build_report(list(zip(pairs, outcomes, strict=True)), fail_score, note)

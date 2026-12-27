@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import warnings
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -117,6 +118,12 @@ def stub_jev(
     monkeypatch.setattr(jev, "get_config", lambda: config)
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
+    def sleep(_seconds: float) -> None:
+        """Return at once."""
+
+    # Only the client's own waits are skipped; the review keeps its real clock.
+    monkeypatch.setattr(jev, "time", SimpleNamespace(sleep=sleep))
+
     def install(reply: Body) -> list[Body]:
         bodies: list[Body] = []
 
@@ -156,6 +163,18 @@ def _triage(
         fail_score=1.0,
         cached_only=cached_only,
     )
+
+
+def _no_grade_line(report: str) -> str:
+    """Read the reason shown for the only ungraded pair.
+
+    Returns
+    -------
+    str
+        The whole report line, so extra text on it fails the comparison.
+    """
+    (line,) = (line for line in report.splitlines() if "No grade:" in line)
+    return line
 
 
 def _state_source(body: Body) -> str:
@@ -321,12 +340,53 @@ def test_unavailable_grade_stays_failed(
     assert bodies == []
     assert report is not None
     assert "Ungraded (1)" in report
+    assert _no_grade_line(report) == (
+        "  No grade: no stored grade, and this run uses only stored grades"
+    )
+
+
+def test_missing_key_is_named(
+    tmp_path: Path,
+    stub_jev: Callable[[Body], list[Body]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a key the report names the variable to set."""
+    bodies = stub_jev(_answers(0.0, 0.9))
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+
+    report = _triage(tmp_path)
+
+    assert bodies == []
+    assert report is not None
+    assert "Ungraded (1)" in report
+    assert _no_grade_line(report) == (
+        "  No grade: no stored grade, and OPENROUTER_API_KEY is not set"
+    )
+
+
+def test_api_error_is_shown_on_its_pair(
+    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
+) -> None:
+    """Both models' messages reach the report without the key; the pair stays failed."""
+    bodies = stub_jev({"error": {"code": 429, "message": "Rate limit exceeded for test-key"}})
+
+    report = _triage(tmp_path)
+
+    assert [body["model"] for body in bodies] == [jev.JEV_MODEL] * 4 + [jev.JEV_FALLBACK_MODEL]
+    assert report is not None
+    assert "Ungraded (1)" in report
+    error = "OpenRouter error 429 (Too Many Requests): Rate limit exceeded for [API key]"
+    assert _no_grade_line(report) == (
+        f"  No grade: {jev.JEV_MODEL}: {error} (tried 4 times); {jev.JEV_FALLBACK_MODEL}: {error}"
+    )
+    assert report.index("src/a.py:alpha vs src/b.py:beta") < report.index("No grade:")
+    assert "test-key" not in report
 
 
 def test_refused_score_stays_failed(
     tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
 ) -> None:
-    """A refusal keeps the pair failing and is retried on the next run."""
+    """A refusal by both models keeps the pair failing and is asked again next run."""
     bodies = stub_jev(_answers(None))
 
     first = _triage(tmp_path)
@@ -334,8 +394,34 @@ def test_refused_score_stays_failed(
 
     assert first is not None
     assert "Ungraded (1)" in first
+    assert "the answer has no usable score (tried 4 times)" in _no_grade_line(first)
     assert second is not None
-    assert len(bodies) == 2
+    assert len(bodies) == 10
+
+
+def test_ungraded_pair_does_not_stop_the_review(
+    tmp_path: Path, stub_jev: Callable[[Body], list[Body]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pair after an ungraded one still gets its own grade."""
+    _ = stub_jev(_answers())
+    asked: list[bool] = []
+
+    def post(_url: str, *, headers: dict[str, str], json: Body, timeout: float) -> _Response:
+        _ = headers, timeout
+        refused = "alpha" in _state_source(json)
+        asked.append(refused)
+        return _Response(_answers(None if refused else 1.24))
+
+    monkeypatch.setattr(requests, "post", post)
+    other: FlaggedEdge = (_function("gamma", "src/c.py"), _function("delta", "src/d.py"), 0.97)
+
+    report = _triage(tmp_path, {"Gemini-AST": [_edge(), other]})
+
+    assert asked == [True] * 5 + [False]
+    assert report is not None
+    assert "Needs change (1)" in report
+    assert "Ungraded (1)" in report
+    assert "the answer has no usable score" in _no_grade_line(report)
 
 
 def test_report_explains_failure(
@@ -573,6 +659,7 @@ def test_cache_failure_reports_pairs_as_ungraded(
     assert "Ungraded (1)" in report
     assert "src/a.py:alpha vs src/b.py:beta" in report
     assert "readonly database" in report
+    assert _no_grade_line(report) == "  No grade: the Jev cache is unavailable"
 
 
 def test_time_budget_stops_requests_but_keeps_cached_grades(
@@ -593,7 +680,10 @@ def test_time_budget_stops_requests_but_keeps_cached_grades(
     assert report is not None
     assert "Needs change (1)" in report
     assert "Ungraded (1)" in report
-    assert "time budget" in report
+    assert "Review stopped new requests at its 0s time budget." in report
+    assert _no_grade_line(report) == (
+        "  No grade: no stored grade, and the time budget was already spent"
+    )
 
 
 def test_long_function_keeps_second_in_state(

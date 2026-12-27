@@ -46,6 +46,7 @@ from pykissembed.jev import (
     is_low_confidence,
     parse_grade,
     read_threshold,
+    stored_model,
 )
 from pykissembed.jev_audit import AuditSpec, run_audit
 
@@ -458,6 +459,22 @@ def _format_symbol_failure(state: SymbolState, grade: Grade, min_score: float) -
     return f"{state.file_key}:{state.lineno} {state.symbol}({state.kind}) — {summary}"
 
 
+def _questions_for(state: SymbolState) -> dict[str, dict[str, object]]:
+    """Return the rubric question for the language of one symbol.
+
+    Parameters
+    ----------
+    state : SymbolState
+        The symbol to grade.
+
+    Returns
+    -------
+    dict[str, dict[str, object]]
+        The Python or the TypeScript question payload.
+    """
+    return _QUESTIONS if _is_python(state) else _QUESTIONS_TS
+
+
 def symbol_grade(state: SymbolState, *, api_key: str | None, conn: Connection) -> Grade | None:
     """Return the 0-5 rubric level of one symbol and its confidence.
 
@@ -479,8 +496,26 @@ def symbol_grade(state: SymbolState, *, api_key: str | None, conn: Connection) -
     """
     if not state.has_docstring:
         return _LEVEL_NO_DOCTRING, None
-    questions = _QUESTIONS if _is_python(state) else _QUESTIONS_TS
-    return ask_jev(state, questions, parse=_parse_grade, api_key=api_key, conn=conn)
+    return ask_jev(state, _questions_for(state), parse=_parse_grade, api_key=api_key, conn=conn)
+
+
+def grading_model(state: SymbolState, conn: Connection) -> str | None:
+    """Return the model behind a grade from :func:`symbol_grade`.
+
+    Parameters
+    ----------
+    state : SymbolState
+        The graded symbol.
+    conn : Connection
+        Shared Jev response cache connection.
+
+    Returns
+    -------
+    str | None
+        The model's name, or ``None`` when no model graded the symbol: it has
+        no docstring or no stored grade.
+    """
+    return stored_model(state, _questions_for(state), conn) if state.has_docstring else None
 
 
 def is_failing(grade: Grade, min_score: float) -> bool:

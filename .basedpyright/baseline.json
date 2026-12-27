@@ -1042,24 +1042,16 @@
             {
                 "code": "reportAny",
                 "range": {
-                    "startColumn": 25,
-                    "endColumn": 43,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportAny",
-                "range": {
-                    "startColumn": 36,
-                    "endColumn": 42,
+                    "startColumn": 27,
+                    "endColumn": 50,
                     "lineCount": 1
                 }
             },
             {
                 "code": "reportImplicitStringConcatenation",
                 "range": {
-                    "startColumn": 20,
-                    "endColumn": 101,
+                    "startColumn": 8,
+                    "endColumn": 89,
                     "lineCount": 2
                 }
             }
@@ -3368,14 +3360,6 @@
                 "range": {
                     "startColumn": 15,
                     "endColumn": 21,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportUnknownLambdaType",
-                "range": {
-                    "startColumn": 66,
-                    "endColumn": 74,
                     "lineCount": 1
                 }
             },

@@ -7,6 +7,7 @@ import inspect
 import json
 import sqlite3
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
@@ -14,10 +15,12 @@ from typing import TYPE_CHECKING
 import pytest
 import requests
 
+from pykissembed import jev
+from pykissembed.config import PyqtestConfig
 from pykissembed.paths import iter_py_files
 from pykissembed.tools.docfix import Request, main, selection
 from pykissembed.tools.docfix.common import default_selection
-from pykissembed.tools.docfix.draft import OpenRouterDrafter, validate_drafts
+from pykissembed.tools.docfix.draft import JevGrader, OpenRouterDrafter, validate_drafts
 from pykissembed.tools.docfix.engine import Options, transform
 from pykissembed.tools.docfix.facts import collect
 from pykissembed.tools.docfix.fill import apply_drafts
@@ -689,6 +692,117 @@ class TestDraft:
             "Do.\n\nParameters\n----------\na : int\n    First.\nb : str\n    Kept.\n\n"
             "Returns\n-------\nint\n    One."
         )
+
+
+class _FakeDecision:
+    """A minimal ``requests`` response carrying a Decisions API body."""
+
+    def __init__(self, body: dict[str, object]) -> None:
+        """Store the body to return.
+
+        Parameters
+        ----------
+        body : dict[str, object]
+            Decoded reply.
+        """
+        self.body: dict[str, object] = body
+
+    def json(self) -> dict[str, object]:
+        """Return the stored body.
+
+        Returns
+        -------
+        dict[str, object]
+            Decoded reply.
+        """
+        return self.body
+
+
+class TestGrade:
+    """The ``--grade`` comparison of a docstring before and after a rewrite."""
+
+    @staticmethod
+    def _verdict(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: float, after: float, busy: str
+    ) -> str:
+        """Compare two grades while the main model is unavailable for one text.
+
+        Parameters
+        ----------
+        tmp_path : Path
+            Directory for the grade cache.
+        monkeypatch : pytest.MonkeyPatch
+            Replaces the HTTP client.
+        before : float
+            Level of the original docstring.
+        after : float
+            Level of the rewritten docstring.
+        busy : str
+            Text the main model cannot grade; empty when it grades both.
+
+        Returns
+        -------
+        str
+            The reason to refuse the rewrite, or an empty string.
+        """
+
+        def post(_url: str, *, json: dict[str, object], **_kwargs: object) -> _FakeDecision:
+            source = repr(json["state"])
+            if busy and busy in source and json["model"] == jev.JEV_MODEL:
+                return _FakeDecision({"error": {"code": 400, "message": "busy"}})
+            level = before if "Original" in source else after
+            return _FakeDecision({"answers": {"docstring_score": {"score": level}}})
+
+        monkeypatch.setattr(requests, "post", post)
+        original, updated = ('def f():\n    """Original."""\n', 'def f():\n    """Rewritten."""\n')
+        with closing(jev.open_cache(PyqtestConfig(root=tmp_path))) as conn:
+            return JevGrader("test-key", conn, {}).verdict(
+                _node(original, "f")[0], original, _node(updated, "f")[0], updated, "m.py"
+            )
+
+    @pytest.mark.parametrize(
+        ("before", "after", "reason"),
+        [(4.2, 4.3, ""), (4.2, 3.9, "Jev level fell from 4.20 to 3.90")],
+    )
+    @pytest.mark.parametrize("busy", ["", "def f"])
+    def test_grades_from_one_model_are_compared(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        before: float,
+        after: float,
+        reason: str,
+        busy: str,
+    ) -> None:
+        """Two grades from the same model decide, whichever model that is."""
+        assert self._verdict(tmp_path, monkeypatch, before, after, busy) == reason
+
+    @pytest.mark.parametrize("busy", ["Original", "Rewritten"])
+    @pytest.mark.parametrize("after", [3.9, 4.3])
+    def test_grades_from_two_models_are_not_compared(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: float, busy: str
+    ) -> None:
+        """A rewrite is refused when only the grading model might have changed."""
+        assert self._verdict(tmp_path, monkeypatch, 4.2, after, busy) == (
+            "the rewrite and the original were graded by different models"
+        )
+
+    def test_added_docstring_needs_no_second_grade(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A missing docstring has no model, so a new one is judged on its own."""
+        reply = _FakeDecision({"answers": {"docstring_score": {"score": 4.0}}})
+
+        def post(*_args: object, **_kwargs: object) -> _FakeDecision:
+            return reply
+
+        monkeypatch.setattr(requests, "post", post)
+        original, updated = "def f():\n    pass\n", 'def f():\n    """Added."""\n'
+        with closing(jev.open_cache(PyqtestConfig(root=tmp_path))) as conn:
+            verdict = JevGrader("test-key", conn, {}).verdict(
+                _node(original, "f")[0], original, _node(updated, "f")[0], updated, "m.py"
+            )
+        assert not verdict
 
 
 class TestCli:
