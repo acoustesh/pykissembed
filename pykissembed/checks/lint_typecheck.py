@@ -316,10 +316,7 @@ def build_report(
         # BasedPyright reports severity as a string in JSON output but as an LSP
         # integer in some versions; "hint" has no numeric code, so int-form
         # hints land in "information".
-        if isinstance(sev_raw, int):
-            sev = {0: "error", 1: "warning", 2: "information"}.get(sev_raw, "information")
-        else:
-            sev = str(sev_raw).lower()
+        sev = {0: "error", 1: "warning", 2: "information"}.get(sev_raw, "information") if isinstance(sev_raw, int) else str(sev_raw).lower()
         # BasedPyright ranges are 0-based; ruff's row/column above are 1-based. The
         # report preserves each tool's own convention, so consumers must add 1
         # to basedpyright line/col to match what an editor shows.

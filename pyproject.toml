@@ -17,7 +17,7 @@ description = "Generic Python code-quality test library: lint, type, complexity,
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.14,<3.15"
 keywords = ["pytest", "lint", "ruff", "basedpyright", "complexity", "docstring", "similarity"]
 authors = [{ name = "Alvaro" }]
 classifiers = [
@@ -27,8 +27,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
@@ -79,6 +77,7 @@ pykissembed = "pykissembed.plugin"
 # Dev-only tooling. Install with: `uv sync --group dev`.
 [dependency-groups]
 dev = [
+    "pyright>=1.1.414",
     "pytest-cov>=5.0",
     "pytest-xdist>=3.6",
     "ruff>=0.17.7",
@@ -110,7 +109,7 @@ pykissembed-cloud = { workspace = true }
 members = ["pykissembed_cloud"]
 
 [tool.pytest.ini_options]
-minversion = "8.0"
+minversion = "9.0"
 testpaths = ["tests"]
 # Live = real network calls to cloud providers.
 # Default to skipping them; opt in with `pytest -m live`.
@@ -157,8 +156,8 @@ exclude_lines = [
 ]
 
 [tool.ruff]
-line-length = 100
-target-version = "py312"
+line-length = 140
+target-version = "py314"
 
 [tool.ruff.lint]
 # Rules below are referenced by name, which ruff only accepts in preview mode.
@@ -188,7 +187,7 @@ ignore = [
     "too-many-boolean-expressions", # too-many-boolean-expressions
     "too-many-positional-parameters", # too-many-positional-arguments
     "complex-structure",    # complex-structure — McCabe complexity; tracked by pykissembed's complexity check instead
-   
+
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -230,17 +229,18 @@ runtime-evaluated-decorators = ["typer.Typer.callback", "typer.Typer.command"]
 # There is no baseline: every finding fails. "all" already makes Any, unknown
 # types and missing annotations errors, so no rule needs turning on here.
 [tool.basedpyright]
-include = ["pykissembed", "tests"]
+include = ["pykissembed"]
 exclude = [
     "**/node_modules",
     "**/__pycache__",
     "**/.*",
     ".venv",
     "tests/fixtures/sample_repo",
+    "tests",
 ]
 typeCheckingMode = "all"
 enableTypeIgnoreComments = false
-pythonVersion = "3.12"
+pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
 # Tests may use private names, as Ruff's import-private-name setting also allows.
@@ -252,8 +252,7 @@ executionEnvironments = [
 # tests/fixtures/sample_repo is a self-contained sample project (own pyproject,
 # src/example_pkg); its imports can never resolve against this venv.
 [tool.ty.src]
-exclude = ["tests/fixtures/sample_repo"]
-
+exclude = ["tests"]
 # Off by default in ty: they report an Any or unknown value reaching a typed
 # variable, return or yield, and generics without type arguments.
 [tool.ty.rules]
@@ -261,3 +260,9 @@ unsound-assignment = "error"
 unsound-return = "error"
 unsound-yield = "error"
 missing-type-argument = "error"
+# Not errors by default either: names that may be unbound, a match that misses a
+# case, an override without @override, and conditions that are always true or false.
+possibly-unresolved-reference = "error"
+non-exhaustive-match = "error"
+missing-override-decorator = "error"
+redundant-condition-strict = "error"

@@ -8,10 +8,8 @@ instead of hardcoded ``MEGA_SCRAPPER_DIR``.
 from __future__ import annotations
 
 import ast
-import copy
 import hashlib
 import io
-import sys
 import tokenize
 from typing import TYPE_CHECKING
 
@@ -21,7 +19,6 @@ from pykissembed.paths import is_test_path, iter_source_files, resolve_paths
 from pykissembed.similarity.types import FunctionInfo
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -63,18 +60,9 @@ def normalize_ast_tokens(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Clas
     str
         The ``ast.dump`` string with field annotations and no source
         attributes, so comments and formatting do not affect the result.
-        Empty-list fields are omitted on every Python version (3.13+
-        omits them natively), so the string, and therefore the cache
-        key hashed from it, is identical on 3.12, 3.13 and 3.14.
+        ``ast.dump`` omits empty-list fields. Cache keys are hashed from
+        this string, so its format must stay stable.
     """
-    if sys.version_info < (3, 13):
-        # Copy first: callers still need the original node's empty fields.
-        node = copy.deepcopy(node)
-        for child in ast.walk(node):
-            fields: Iterator[tuple[str, object]] = ast.iter_fields(child)
-            for name, value in fields:
-                if value == []:
-                    delattr(child, name)
     return ast.dump(node, annotate_fields=True, include_attributes=False)
 
 

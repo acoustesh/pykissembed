@@ -177,10 +177,7 @@ def _build_report(
         except ValueError:
             rel = str(fp)
         sev_raw = d.get("severity", "error")
-        if isinstance(sev_raw, int):
-            sev = {0: "error", 1: "warning", 2: "information"}.get(sev_raw, "information")
-        else:
-            sev = str(sev_raw).lower()
+        sev = {0: "error", 1: "warning", 2: "information"}.get(sev_raw, "information") if isinstance(sev_raw, int) else str(sev_raw).lower()
         rng = _nested(_nested(d, "range"), "start")
         files.setdefault(rel, {"ruff": [], "pyright": []})["pyright"].append(
             {

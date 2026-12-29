@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -277,7 +276,6 @@ def test_builtin_any_used_as_a_type_is_reported(
     assert _scan_python(tmp_path, monkeypatch, f"{source}\n") == [f"1:{column}: builtins.any"]
 
 
-@pytest.mark.skipif(sys.version_info < (3, 13), reason="type defaults need Python 3.13")
 def test_builtin_any_as_a_type_default_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

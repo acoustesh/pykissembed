@@ -23,7 +23,7 @@ description = "Cloud embedding providers for pykissembed (openai, gemini, qwen v
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.14,<3.15"
 keywords = ["pykissembed", "openrouter", "openai", "gemini", "qwen", "jina", "embeddings"]
 authors = [{ name = "Alvaro" }]
 classifiers = [
@@ -32,8 +32,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
@@ -87,7 +85,7 @@ exclude_lines = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 # Rules below are referenced by name, which ruff only accepts in preview mode.
@@ -131,7 +129,6 @@ ignore = [
     "try-except-continue",    # try-except-continue — continuing past per-item errors is deliberate in scan loops
     "manual-dict-comprehension", # manual-dict-comprehension — explicit dict-building loops kept for readability
     "global-statement", # global-statement — `global` used for module-level lazy caches
-    "outdated-version-block",   # outdated-version-block — sys.version_info fallback blocks kept for older-Python compatibility shims
     "private-member-access",  # private-member-access — tests reach into private members by design
     "unused-self", # no-self-use — Protocol-bound methods don't need self
     "unused-private-typed-dict",  # unused-private-typed-dict — private TypedDicts kept as structural documentation
@@ -181,4 +178,4 @@ python_functions = ["test_*"]
 include = ["pykissembed_cloud", "tests"]
 typeCheckingMode = "all"
 enableTypeIgnoreComments = false
-pythonVersion = "3.12"
+pythonVersion = "3.14"
