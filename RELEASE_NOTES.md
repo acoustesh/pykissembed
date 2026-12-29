@@ -1,3 +1,35 @@
+# v0.4.0 release notes
+
+Changes since `v0.3.14`:
+
+- **Breaking:** `pykissembed` and `pykissembed-cloud` now need Python 3.14
+  (`>=3.14,<3.15`). On Python 3.12 or 3.13, stay on 0.3.14.
+- **Breaking:** the lint gate runs BasedPyright instead of pyright. Projects
+  without a `typeCheckingMode` get BasedPyright's stricter `recommended`
+  rules and may see new findings. In the lint report, the `pyright` keys are
+  now `basedpyright`.
+- **Breaking:** the no-suppressions gate rejects `typing.Any`, and the
+  built-in `any` used as a type, as in `x: any`. Calling `any(...)` is still
+  allowed. This gate has no baseline, so projects that use `Any` outside
+  their tests will start to fail.
+- Jev checks retry up to three times after a timeout, a rate limit or a
+  server error, then ask a second model once. A pair that still has no grade
+  fails with the reason for each model.
+- Fix embeddings stored under the wrong function when OpenRouter or Jina
+  returned them out of order. A response with too few vectors now fails
+  straight away, and permanent errors such as 401 are no longer retried.
+- The cloud providers raise `TypeError` when a vector holds anything but
+  numbers. Numbers sent as text used to be converted silently.
+- The reusable workflow records new baselines only when none of the Python
+  gate baselines is committed. It used to replace them all whenever
+  `lint_typecheck.json` was missing, which let every gate pass.
+- A `similarity.json` that holds a list of pairs is rejected instead of
+  merged, and some malformed baselines raise a clearer `TypeError`.
+
+- [pykissembed 0.4.0](https://test.pypi.org/project/pykissembed/0.4.0/)
+- [pykissembed-cloud 0.4.0](https://test.pypi.org/project/pykissembed-cloud/0.4.0/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.3.14...v0.4.0)
+
 # v0.3.14 release notes
 
 Changes since `v0.3.13`:
