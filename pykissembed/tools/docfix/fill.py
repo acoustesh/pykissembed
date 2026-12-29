@@ -135,7 +135,7 @@ def apply_drafts(text: str, facts: Facts | None, drafts: dict[str, str], *, widt
         The docstring text with drafts inserted and sections in NumPy order.
     """
     doc = parse(text)
-    summary = drafts.get("summary")
+    summary = drafts.get("summary", "")
     # Never replace a summary that exists, even if the model drafted one.
     if summary and not doc.summary():
         rest = trim_trailing(doc.preamble.body)

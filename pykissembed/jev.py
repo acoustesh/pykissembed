@@ -521,7 +521,7 @@ def report_audit(
         )
     if failures:
         pytest.fail(failure_header + "\n" + "\n".join(failures), pytrace=False)
-    if not api_key and not graded:
+    if api_key is None and not graded:
         pytest.skip(f"{API_KEY_ENV} unavailable; {ungraded} symbol(s) ungraded")
     if ungraded:
         warnings.warn(f"{label}: {ungraded} symbol(s) ungraded", UserWarning, stacklevel=4)
@@ -639,7 +639,7 @@ def _describe_error(code: int, message: str) -> str:
         message can be as vague as "Provider returned error".
     """
     phrase = http_phrases.get(code)
-    name = f"OpenRouter error {code}" + (f" ({phrase})" if phrase else "")
+    name = f"OpenRouter error {code}" + (f" ({phrase})" if phrase is not None else "")
     return f"{name}: {message}" if message else name
 
 
@@ -974,7 +974,7 @@ def require_grade[T](
             stored = None
         if stored is not None:
             return stored
-    if not api_key:
+    if api_key is None:
         # The cache is read before the key is checked, so offline and
         # cache-only runs still grade every cached symbol.
         msg = "no stored grade"

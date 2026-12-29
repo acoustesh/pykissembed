@@ -296,7 +296,7 @@ def _header_at(lines: list[str], index: int) -> tuple[Section, int] | None:
     title = line.strip()
     if _UNDERLINE.match(nxt):
         name = canonical_name(title)
-        return Section([line, nxt], [], name, "numpy" if name else "unknown"), 2
+        return Section([line, nxt], [], name, "numpy" if name is not None else "unknown"), 2
     google = _GOOGLE_HEADER.match(title)
     if google and nxt[:1].isspace() and nxt.strip():
         name = canonical_name(google["title"])

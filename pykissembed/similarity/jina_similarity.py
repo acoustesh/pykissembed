@@ -141,7 +141,7 @@ def build_symmetrized_matrix(
 
     # cross[i, j] = cos(Q_i, P_j); averaging with its transpose makes the score
     # order-independent (the (i, j) and (j, i) query/passage roles are merged).
-    cross = np.asarray(query_norm @ passage_norm.T, dtype=np.float32)
+    cross = np.asarray(np.linalg.matmul(query_norm, passage_norm.T), dtype=np.float32)
     symmetrized = np.asarray((cross + cross.T) / np.float32(2.0), dtype=np.float32)
     # A function is never its own near-duplicate.
     np.fill_diagonal(symmetrized, 0.0)

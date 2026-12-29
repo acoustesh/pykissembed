@@ -269,7 +269,7 @@ def _load_api_key_from_env(
     str | None
         The API key if found and valid, otherwise ``None``.
     """
-    api_key = os.environ.get(env_var)
+    api_key = os.environ.get(env_var, "")
     if not api_key:
         env_file = get_config().root / ".env"
         if env_file.exists():
@@ -378,7 +378,7 @@ def _require_api_key(env_var: str) -> str:
         If the key is not found in the environment or ``.env`` file.
     """
     api_key = _load_api_key_from_env(env_var)
-    if not api_key:
+    if api_key is None:
         msg = f"{env_var} not found in environment or .env file"
         raise ValueError(msg)
     return api_key

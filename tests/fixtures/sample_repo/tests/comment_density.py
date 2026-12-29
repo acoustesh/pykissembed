@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 from radon.raw import analyze
 
-from pykissembed.baselines_engine import load_envelope, save_envelope
+from pykissembed.baselines_engine import load_envelope, read_float, save_envelope
 from pykissembed.config import get_config
 
 if TYPE_CHECKING:
@@ -158,8 +158,8 @@ class TestCommentDensity:
         baseline_file = config.baseline_path / "comment_density.json"
         envelope = load_envelope(baseline_file, kind="density")
 
-        min_density = float(envelope.data.get("min_density", DEFAULT_MIN_DENSITY))
-        max_density = float(envelope.data.get("max_density", DEFAULT_MAX_DENSITY))
+        min_density = read_float(envelope.data, "min_density", DEFAULT_MIN_DENSITY)
+        max_density = read_float(envelope.data, "max_density", DEFAULT_MAX_DENSITY)
         per_file = _read_per_file_bounds(envelope.data)
 
         violations: list[str] = []
@@ -214,8 +214,8 @@ class TestCommentDensity:
         config = get_config()
         baseline_file = config.baseline_path / "comment_density.json"
         envelope = load_envelope(baseline_file, kind="density")
-        min_density = float(envelope.data.get("aggregate_min_density", DEFAULT_MIN_DENSITY))
-        max_density = float(envelope.data.get("aggregate_max_density", DEFAULT_MAX_DENSITY))
+        min_density = read_float(envelope.data, "aggregate_min_density", DEFAULT_MIN_DENSITY)
+        max_density = read_float(envelope.data, "aggregate_max_density", DEFAULT_MAX_DENSITY)
         total_sloc = 0
         total_comments = 0
         for base_dir in pykissembed_paths:

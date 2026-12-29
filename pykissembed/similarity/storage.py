@@ -820,7 +820,7 @@ class EmbeddingRegistry:
         combined_cache: dict[str, list[float]] = {}
         for text_hash in valid_text:
             ast_hash = text_to_ast.get(text_hash)
-            if not ast_hash:
+            if ast_hash is None:
                 continue
             row = _build_combined_row(text_hash, ast_hash, text_caches, ast_caches, jina_caches)
             if row is not None:

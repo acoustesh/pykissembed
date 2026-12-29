@@ -222,7 +222,7 @@ def _fix_types(entries: list[Entry], facts: Facts, ctx: RuleContext) -> list[Ent
         annotation = annotations.get(bare_name(names[0])) if len(names) == 1 else None
         typed = f"{name} : {annotation}"
         if (
-            annotation
+            annotation is not None
             and not kind
             # A long annotation would overflow the line; types are optional anyway.
             and len(typed) <= ctx.width
@@ -231,7 +231,7 @@ def _fix_types(entries: list[Entry], facts: Facts, ctx: RuleContext) -> list[Ent
             out.append(Entry(typed, entry.desc))
             continue
         if (
-            annotation
+            annotation is not None
             and kind in _SIMPLE_BUILTINS
             and annotation in _SIMPLE_BUILTINS
             and kind != annotation
@@ -297,7 +297,7 @@ def fix_returns(doc: Docstring, ctx: RuleContext) -> None:
         return
     entries = parse_entries(section.body)
     annotation = returns_annotation(facts)
-    if not entries or len(entries) != 1 or entries[0].desc or not annotation:
+    if entries is None or len(entries) != 1 or entries[0].desc or not annotation:
         return
     text = entries[0].header.strip()
     # A lone sentence where the type belongs: move it under the annotation.

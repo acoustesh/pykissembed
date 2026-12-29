@@ -446,7 +446,9 @@ def _process_slot(state: _FileState, slot: Slot, slots: dict[int, Slot]) -> list
     old = inspect.cleandoc(slot.value)
     partner = _partner_doc(state, slot.owner, slots)
     extra: frozenset[str] = (
-        frozenset(documented_names(parse(partner), "Parameters")) if partner else frozenset()
+        frozenset(documented_names(parse(partner), "Parameters"))
+        if partner is not None
+        else frozenset()
     )
     outcome = fix_docstring(
         old,

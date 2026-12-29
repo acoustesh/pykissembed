@@ -655,7 +655,7 @@ def _build_report(rows: list[_Row], fail_score: float, note: str | None) -> str 
         f"Jev consolidation review: {failed} of {len(rows)} flagged pair(s) remain failed "
         f"(model {JEV_MODELS_LABEL})."
     )
-    return "\n\n".join([header, *([note] if note else []), *sections])
+    return "\n\n".join([header, *([note] if note is not None else []), *sections])
 
 
 def _grade_pairs(
@@ -688,7 +688,7 @@ def _grade_pairs(
     try:
         with closing(open_cache(config)) as conn:
             for pair in pairs:
-                if active_key and time.monotonic() >= deadline:
+                if active_key is not None and time.monotonic() >= deadline:
                     # Later pairs can still use stored decisions.
                     active_key = None
                     offline = "the time budget was already spent"
@@ -701,7 +701,7 @@ def _grade_pairs(
                         )
                     )
                 except UngradedError as exc:
-                    outcomes.append(str(exc) if active_key else f"{exc}, and {offline}")
+                    outcomes.append(str(exc) if active_key is not None else f"{exc}, and {offline}")
     except (sqlite3.Error, OSError) as exc:
         # Keep the failure report: the flagged pairs matter more than the cache.
         note = f"Jev cache unavailable: {exc}"

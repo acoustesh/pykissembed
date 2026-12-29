@@ -302,9 +302,9 @@ def merge_duplicates(doc: Docstring, ctx: RuleContext) -> None:
     seen: dict[str, Section] = {}
     kept: list[Section] = [doc.preamble]
     for section in doc.sections[1:]:
-        first = seen.get(section.name) if section.name else None
+        first = seen.get(section.name) if section.name is not None else None
         if first is None:
-            if section.name:
+            if section.name is not None:
                 seen[section.name] = section
             kept.append(section)
             continue

@@ -344,7 +344,7 @@ def _typing_aliases(tree: ast.Module) -> dict[str, str]:
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module in _TYPING_MODULES
         for alias in node.names
-        if alias.asname
+        if alias.asname is not None
     }
 
 
@@ -462,7 +462,7 @@ def _annotations(tree: ast.Module, aliases: dict[str, str]) -> Iterator[ast.expr
             is_alias = _special_form(node.annotation, aliases) == "TypeAlias"
             found = [node.annotation, node.value if is_alias else None]
         elif isinstance(node, ast.TypeVar | ast.ParamSpec | ast.TypeVarTuple):
-            # Generic on purpose: Python 3.12 has bounds but no defaults.
+            # Child expressions cover both the bound and the default.
             found = [child for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]
         else:
             continue
@@ -583,7 +583,7 @@ def _typescript_violations(source: str, suffix: str, relative_path: str) -> list
             kinds = [kind for pattern, kind in _TS_DIRECTIVES if pattern.search(text)]
         else:
             cast = _erased_cast(node)
-            kinds = [cast] if cast else []
+            kinds = [cast] if cast is not None else []
         row, byte_column = node.start_point
         line = lines[row]
         # tree-sitter columns count bytes; editors count characters.

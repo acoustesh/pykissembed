@@ -46,7 +46,7 @@ def documented_names(doc: Docstring, section_name: str) -> list[str]:
     """
     section = doc.find(section_name)
     entries = parse_entries(section.body) if section is not None else None
-    if not entries:
+    if entries is None:
         return []
     if section_name in TYPE_FIRST_SECTIONS | {"Raises", "Warns"}:
         return [e.split(type_first=True)[1] for e in entries]

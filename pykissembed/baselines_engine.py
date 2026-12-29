@@ -128,6 +128,26 @@ def is_baseline_data(value: object) -> TypeGuard[dict[str, JsonValue]]:
     return True
 
 
+def _is_nested_baseline(value: JsonValue) -> TypeGuard[Mapping[str, JsonValue]]:
+    """Return whether *value* is a nested baseline rather than a leaf.
+
+    The parameter is already typed as JSON, whose only dict-shaped member is
+    ``Mapping[str, JsonValue]``, so testing for a dict settles the keys and
+    values too. Use :func:`is_baseline_data` for a value of unknown origin.
+
+    Parameters
+    ----------
+    value : JsonValue
+        One value of a baseline payload.
+
+    Returns
+    -------
+    bool
+        ``True`` for a dict, including an empty one; ``False`` otherwise.
+    """
+    return isinstance(value, dict)
+
+
 def is_v1_envelope(value: object) -> TypeGuard[V1Envelope]:
     """Return ``True`` if *value* is a valid v1 envelope.
 
@@ -294,9 +314,10 @@ def ratchet(
     result: dict[str, JsonValue] = {}
     for key, baseline_value in data.items():
         current_value = current.get(key)
-        if isinstance(baseline_value, dict):
-            sub_current = current_value if isinstance(current_value, dict) else {}
-            result[key] = ratchet(baseline_value, sub_current)
+        if _is_nested_baseline(baseline_value):
+            result[key] = ratchet(
+                baseline_value, current_value if _is_nested_baseline(current_value) else {}
+            )
         elif isinstance(baseline_value, (int, float)) and isinstance(current_value, (int, float)):
             # Only ratchet if current is strictly better (lower)
             if current_value < baseline_value:

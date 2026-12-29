@@ -371,7 +371,7 @@ def _report_violations(
             excluded_function_pairs=excluded_function_pairs,
             class_function_proximity=class_function_proximity,
         )
-        if refactor_msg:
+        if refactor_msg is not None:
             error_msg += refactor_msg
         pytest.fail(error_msg, pytrace=False)
 

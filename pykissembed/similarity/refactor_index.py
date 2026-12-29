@@ -205,7 +205,7 @@ def compute_similarity_matrix(functions: list[FunctionInfo]) -> Float32Array:
     emb_normalized = emb_matrix / norms
 
     # Compute similarity matrix via matrix multiplication
-    similarity_matrix = np.asarray(emb_normalized @ emb_normalized.T, dtype=np.float32)
+    similarity_matrix = np.asarray(np.linalg.matmul(emb_normalized, emb_normalized.T), dtype=np.float32)
     np.fill_diagonal(similarity_matrix, 0.0)
 
     return similarity_matrix

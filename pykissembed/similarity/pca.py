@@ -302,13 +302,12 @@ def _to_numpy_from_cupy(value: object, *, name: str) -> npt.NDArray[np.floating]
     Raises
     ------
     TypeError
-        If *value* does not expose a callable ``.get()`` method.
+        If *value* is not a CuPy-like array with a callable ``.get()`` method.
     """
-    get_fn: object = getattr(value, "get", None)
-    if get_fn is None or not callable(get_fn):
-        msg = f"{name} must expose a callable .get() method"
+    if not isinstance(value, _CupyArray) or not callable(value.get):
+        msg = f"{name} must be a CuPy-like array with a callable .get() method"
         raise TypeError(msg)
-    return _to_numpy_float_array(get_fn(), name=name)
+    return _to_numpy_float_array(value.get(), name=name)
 
 
 def _load_sklearn_pca_class() -> Callable[..., object]:
@@ -444,7 +443,7 @@ class _GramPCA:
         mean = centered.mean(axis=0)
         centered -= mean
         self.mean_: npt.NDArray[np.float32] = mean.astype(np.float32)
-        eigenvalues, vectors = np.linalg.eigh(centered @ centered.T)
+        eigenvalues, vectors = np.linalg.eigh(np.linalg.matmul(centered, centered.T))
         # eigh sorts ascending, PCA descending; rounding can push a zero
         # eigenvalue slightly below zero.
         variance: npt.NDArray[np.float64] = np.maximum(eigenvalues[::-1], 0.0)
@@ -455,8 +454,8 @@ class _GramPCA:
         kept = variance > cutoff
         scale = np.zeros_like(variance)
         scale[kept] = 1.0 / np.sqrt(variance[kept])
-        self._components_t: npt.NDArray[np.float32] = (
-            centered.T @ (vectors[:, ::-1] * scale)
+        self._components_t: npt.NDArray[np.float32] = np.linalg.matmul(
+            centered.T, vectors[:, ::-1] * scale
         ).astype(np.float32)
         self.explained_variance_ratio_: npt.NDArray[np.float64] = variance / variance.sum()
 
@@ -474,7 +473,8 @@ class _GramPCA:
             One row per input and one column per component, highest
             variance first.
         """
-        return (x - self.mean_) @ self._components_t
+        centered = np.asarray(x - self.mean_, dtype=np.float32)
+        return np.linalg.matmul(centered, self._components_t)
 
 
 def fit_pca(
@@ -630,7 +630,7 @@ def transform_embeddings_with_pca(
 
     # Assign back
     for idx, emb_idx in enumerate(indices):
-        functions[emb_idx].embedding = reduced[idx, :].tolist()
+        functions[emb_idx].embedding = reduced[idx : idx + 1].ravel().tolist()
 
 
 @runtime_checkable

@@ -317,14 +317,14 @@ def main(request: Request) -> tuple[str, int]:
     paths = request.paths or resolve_paths()
     # The key is only read when a network feature is requested.
     api_key = load_api_key() if request.draft or request.grade else None
-    if (request.draft or request.grade) and not api_key:
+    if (request.draft or request.grade) and api_key is None:
         return "--draft and --grade need OPENROUTER_API_KEY", 2
     with closing(open_cache(config)) as conn:
         header = ""
         if request.only_failing:
             options.targets, ungraded = failing_targets(paths, config, conn)
             header = f"{len(options.targets)} failing symbol(s) targeted; {ungraded} without a cached grade\n"
-        if request.draft and api_key:
+        if request.draft and api_key is not None:
             options.drafter = OpenRouterDrafter(api_key, conn, request.model, request.max_calls)
         if request.grade:
             options.grader = JevGrader(

@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from pykissembed.similarity import pca
+from pykissembed.similarity.pca import _to_numpy_from_cupy
 from pykissembed.similarity.types import FunctionInfo
 
 if TYPE_CHECKING:
@@ -121,6 +122,29 @@ def _functions(rows: _Matrix) -> list[FunctionInfo]:
         )
         for i, row in enumerate(rows.tolist())
     ]
+
+
+def test_device_array_converts_to_host_array() -> None:
+    """A CuPy-like array is copied to a plain NumPy array through ``.get()``."""
+    device = _device([[1.5, 2.5]], dtype=np.float32)
+    host = _to_numpy_from_cupy(device, name="matrix")
+    assert type(host) is np.ndarray
+    np.testing.assert_array_equal(host, np.array([[1.5, 2.5]], dtype=np.float32))
+
+
+class _UncallableGet(np.ndarray):
+    """NumPy array whose ``get`` attribute is data, not a method."""
+
+    get: int = 1
+
+
+@pytest.mark.parametrize(
+    "value", [np.ones((1, 2), dtype=np.float32), np.ones((1, 2)).view(_UncallableGet), None]
+)
+def test_value_without_host_transfer_is_rejected(value: object) -> None:
+    """A value that is not a CuPy-like array raises a TypeError naming it."""
+    with pytest.raises(TypeError, match=r"^matrix must be a CuPy-like array with a callable \.get\(\) method$"):
+        _ = _to_numpy_from_cupy(value, name="matrix")
 
 
 @pytest.mark.parametrize("shape", [(20, 96), (96, 20), (20, 20)])

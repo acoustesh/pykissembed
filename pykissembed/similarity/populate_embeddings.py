@@ -317,7 +317,7 @@ def _populate_provider(
         invalid_prefixes=cfg.invalid_prefixes,
         min_length=20,
     )
-    if not api_key:
+    if api_key is None:
         _emit(f"{cfg.env_var} not set or invalid, skipping {cfg.label}")
         return 0
 
@@ -421,7 +421,7 @@ def _populate_jina(baselines: Baselines, functions: list[FunctionInfo], cfg: _Ji
         Number of functions newly embedded (query and passage together).
     """
     api_key = load_api_key_from_env("JINA_API_KEY", invalid_prefixes=("your_",), min_length=20)
-    if not api_key:
+    if api_key is None:
         _emit(f"JINA_API_KEY not set or invalid, skipping {cfg.label}")
         return 0
 
@@ -1072,7 +1072,7 @@ def _configured_credential(provider: str) -> str | None:
         invalid_prefixes=invalid_prefixes,
         min_length=20,
     )
-    return None if api_key else env_var
+    return env_var if api_key is None else None
 
 
 def _attempt_network_provider(
@@ -1101,7 +1101,7 @@ def _attempt_network_provider(
         _emit(f"{provider}: all scanned functions already cached")
         return 0, None
     missing_credential = _configured_credential(provider)
-    if missing_credential:
+    if missing_credential is not None:
         return 0, f"{provider}: {missing_credential} is not configured ({missing_before} missing)"
     handler = _PROVIDER_MAP[provider]
     new_count = handler(baselines, functions)
@@ -1186,7 +1186,7 @@ def _populate_all(
         new_count, error = _attempt_network_provider(provider, baselines, functions)
         fetched += new_count
         performed = performed or new_count > 0
-        if error:
+        if error is not None:
             unresolved.append(error)
             _emit(f"Skipping {error}")
 
@@ -1335,7 +1335,7 @@ def populate_provider_embeddings(
         performed = True
     else:
         fetched, error = _attempt_network_provider(provider, baselines, functions)
-        if error:
+        if error is not None:
             raise PopulationError(error)
         rebuilt = 0
         performed = fetched > 0

@@ -10,6 +10,8 @@ from jsonschema import ValidationError
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pykissembed.baselines_engine import JsonValue
+
 from pykissembed._typed_json import load_json
 from pykissembed.baselines_engine import (
     SCHEMA_VERSION,
@@ -130,6 +132,21 @@ class TestRatchet:
         data = {"label": "hello"}
         current = {"label": "world"}
         assert ratchet(data, current) == {"label": "hello"}
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("baseline", "observed", "expected"),
+        [
+            ({"x": 3}, 1, {"x": 3}),
+            (3, {"x": 1}, 3),
+            ({}, {"x": 1}, {"x": 1}),
+            ({"x": 3, "y": (1, 2)}, {"x": 1}, {"x": 1, "y": (1, 2)}),
+        ],
+        ids=["dict-vs-number", "number-vs-dict", "empty-dict", "dict-holding-a-tuple"],
+    )
+    def test_only_the_dict_shape_decides_recursion(baseline: JsonValue, observed: JsonValue, expected: JsonValue) -> None:
+        """Any dict is ratcheted key by key, whatever it holds; mismatched shapes are kept."""
+        assert ratchet({"a": baseline}, {"a": observed}) == {"a": expected}
 
 
 def _read_json(path: Path) -> object:

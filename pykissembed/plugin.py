@@ -270,7 +270,7 @@ def jev_review_cached_only(request: pytest.FixtureRequest, *, cached_only: bool)
 
 @pytest.fixture(scope="session")
 def pykissembed_paths() -> list[Path]:
-    """Resolved list of source directories from ``[tool.pykissembed]``.
+    """Resolve the source directories from ``[tool.pykissembed]``.
 
     Returns
     -------
@@ -433,7 +433,7 @@ def pytest_configure(config: pytest.Config) -> None:
     # `resolve_paths` is imported unconditionally at module level above, so
     # by the time this hook runs it has already succeeded — no import
     # guard needed here.
-    if not os.environ.get("PYQTEST_SKIP_PATH_INJECTION"):
+    if not os.environ.get("PYQTEST_SKIP_PATH_INJECTION", ""):
         for p in resolve_paths():
             sp = str(p)
             if sp not in sys.path and p.exists():

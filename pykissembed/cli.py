@@ -117,7 +117,8 @@ def check(
     typer.Exit
         With pytest's exit status after the gate completes.
     """
-    args = list(pytest_args) if pytest_args else ["--pykissembed-all"]
+    # Typer passes None for "no args"; a direct caller's empty list means the same.
+    args = ["--pykissembed-all"] if pytest_args is None or not pytest_args else list(pytest_args)
     cmd = [sys.executable, "-m", "pytest", *args]
     typer.echo(f"$ {' '.join(cmd)}")
     # S603: fixed argv list (sys.executable + literal flags + the CLI's own

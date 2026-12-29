@@ -8,10 +8,11 @@ from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from pykissembed import config as config_mod
-from pykissembed.cli import _auto_detect_paths, app
+from pykissembed.cli import _auto_detect_paths, app, check
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -362,6 +363,27 @@ class TestCheck:
         result = runner.invoke(app, ["check"])
         assert result.exit_code == 0
         assert "--pykissembed-all" in captured
+
+    @staticmethod
+    def test_check_called_with_an_empty_list_defaults_to_pykissembed_all(monkeypatch: pytest.MonkeyPatch) -> None:
+        """A direct caller's empty list means the same as no args."""
+        captured: list[str] = []
+
+        def _fake_call(cmd: list[str]) -> int:
+            """Record the argv pytest would receive and report success.
+
+            Returns
+            -------
+            int
+                Zero to represent a successful pytest invocation.
+            """
+            captured.extend(cmd)
+            return 0
+
+        monkeypatch.setattr("pykissembed.cli.subprocess.call", _fake_call)
+        with pytest.raises(typer.Exit):
+            check([])
+        assert captured[-1] == "--pykissembed-all"
 
     @staticmethod
     def test_check_with_explicit_args_passes_through_unchanged(
