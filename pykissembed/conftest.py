@@ -16,9 +16,14 @@ if TYPE_CHECKING:
     from pykissembed.baselines_engine import JsonValue
 
 
+# pytest offers these fixtures only to tests collected from inside the package,
+# such as pykissembed/checks. The repository's own tests/ folder cannot see them.
+
+
+# Session scope is safe because PyqtestConfig is frozen: no test can change it.
 @pytest.fixture(scope="session")
 def pykissembed_config() -> PyqtestConfig:
-    """Resolved ``[tool.pykissembed]`` config.
+    """Load the ``[tool.pykissembed]`` config.
 
     Returns
     -------
@@ -31,7 +36,7 @@ def pykissembed_config() -> PyqtestConfig:
 
 @pytest.fixture
 def baseline_factory(tmp_path: Path) -> Callable[..., Path]:
-    """Factory for writing a v1 envelope to a temp file.
+    """Return a factory that writes a v1 envelope to a temp file.
 
     Parameters
     ----------
@@ -63,6 +68,8 @@ def baseline_factory(tmp_path: Path) -> Callable[..., Path]:
             Path of the written baseline file.
         """
         path = tmp_path / name
+        # The envelope needs a real dict, but callers may pass any Mapping.
+        # save_envelope checks the schema, so an invalid payload fails here.
         save_envelope(path, BaselineEnvelope(kind=kind, data=dict(data)))
         return path
 

@@ -37,8 +37,10 @@ def baselined_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # The gate finds the tool on PATH, which `python -m pytest` does not extend.
     monkeypatch.setenv("PATH", str(Path(sys.executable).parent), prepend=os.pathsep)
     monkeypatch.chdir(tmp_path)
+    # Without a Ruff section of its own, the project would get the rules in the
+    # developer's personal Ruff config.
     _ = (tmp_path / "pyproject.toml").write_text(
-        '[tool.basedpyright]\ninclude = ["pkg"]\ntypeCheckingMode = "all"\n', encoding="utf-8"
+        '[tool.ruff]\n\n[tool.basedpyright]\ninclude = ["pkg"]\ntypeCheckingMode = "all"\n', encoding="utf-8"
     )
     (tmp_path / "pkg").mkdir()
     _ = (tmp_path / "pkg" / "old.py").write_text(

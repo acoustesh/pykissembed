@@ -167,7 +167,7 @@ def discover_all() -> ProviderRegistry:
 
 
 def get(name: str) -> Provider | None:
-    """Convenience helper: get a provider by name, registering built-ins on demand.
+    """Get a provider by name, registering built-ins on demand.
 
     Parameters
     ----------

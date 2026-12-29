@@ -182,7 +182,7 @@ def _run_similarity_test(
     cached_only: bool,
     flagged: list[FlaggedEdge] | None = None,
 ) -> None:
-    """Common logic for all similarity tests.
+    """Run the similarity checks for one embedding provider.
 
     Uses session-scoped shared_baselines, shared_functions, and pca_cache
     to avoid re-loading embeddings and re-fitting PCA for each test.
