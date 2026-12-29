@@ -33,4 +33,5 @@
   "chat.tools.terminal.autoApprove": {
     "paste": true
   },
+  "python.terminal.useEnvFile": true,
 }
