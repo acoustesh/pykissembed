@@ -1,3 +1,24 @@
+# v0.4.1 release notes
+
+Changes since `v0.4.0`:
+
+- Fix empty embedding text for definitions whose body shares a line with
+  their signature, such as `def __enter__(self) -> Self: ...`. They were
+  sent as empty text, or as only their decorator lines, and OpenAI, Voyage
+  and OpenRouter rejected the whole batch. A multi-line signature that
+  closes on the body's line now keeps that line too. Only these functions
+  get new text, so only they are embedded again.
+- `pykissembed populate-embeddings` skips a function whose text to embed is
+  blank and names it, so one blank input no longer fails the whole batch.
+  The function stays missing from the cache, so the run still reports the
+  cache as incomplete.
+- The similarity checks skip `@overload` stubs, as the Jev audits already
+  did, so a stub is no longer flagged as a duplicate of its implementation.
+
+- [pykissembed 0.4.1](https://test.pypi.org/project/pykissembed/0.4.1/)
+- [pykissembed-cloud 0.4.1](https://test.pypi.org/project/pykissembed-cloud/0.4.1/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.4.0...v0.4.1)
+
 # v0.4.0 release notes
 
 Changes since `v0.3.14`:
