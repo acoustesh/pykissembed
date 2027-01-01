@@ -1,3 +1,14 @@
+# v0.4.2 release notes
+
+Changes since `v0.4.1`:
+
+- Refresh the locked dependency versions and CUDA package set.
+- Document the TestPyPI release process for maintainers.
+
+- [pykissembed 0.4.2](https://test.pypi.org/project/pykissembed/0.4.2/)
+- [pykissembed-cloud 0.4.2](https://test.pypi.org/project/pykissembed-cloud/0.4.2/)
+- [Full comparison](https://github.com/acoustesh/pykissembed/compare/v0.4.1...v0.4.2)
+
 # v0.4.1 release notes
 
 Changes since `v0.4.0`:
