@@ -615,6 +615,96 @@ class MyProvider:
 
 ---
 
+## Releasing to TestPyPI
+
+For maintainers. A release is one annotated git tag. Pushing a `v*.*.*` tag
+runs two workflows: `publish-testpypi.yml` publishes `pykissembed` and
+`publish-testpypi-cloud.yml` publishes `pykissembed-cloud`. Neither
+`pyproject.toml` holds a version: hatch-vcs reads it from the tag, so both
+packages always release with the same version.
+
+The workflows upload with the `TESTPYPI_TOKEN` repository secret, in the
+`testpypi` and `testpypi-cloud` environments. See the header of
+`publish-testpypi.yml` for how to create the token.
+
+1. **Start from a green `main`.** Check that the working tree is clean, that
+   `main` matches `origin/main`, and that CI passes on its last commit:
+
+   ```bash
+   git switch main && git pull --ff-only
+   git status --short                  # should print nothing
+   gh run list --branch main --limit 3
+   ```
+
+2. **Pick the version.** Follow semantic versioning from the last tag
+   (`git describe --tags --abbrev=0`): a patch release for fixes only, a
+   minor release for new features or breaking changes while the version is
+   below 1.0. A tag such as `v0.5.0-rc1` also publishes, as the pre-release
+   `0.5.0rc1`.
+
+3. **Write the release notes.** Add a section at the top of
+   `RELEASE_NOTES.md`, in the same shape as the ones below it: a
+   `# vX.Y.Z release notes` heading, `` Changes since `vPREVIOUS`: ``, one
+   bullet per user-visible change, then links to both TestPyPI pages and
+   the GitHub comparison. Also change the `# should show X.Y.Z` comment in
+   [Installing from TestPyPI](#installing-from-testpypi-current-release-channel).
+
+4. **Commit and tag.**
+
+   ```bash
+   git add RELEASE_NOTES.md README.md
+   git commit -m "chore: release vX.Y.Z"
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   ```
+
+5. **Build locally (optional).** This confirms that hatch-vcs reads the new
+   tag. Every file name should show `X.Y.Z`. A `.dev` version means the tag
+   is missing or not on `HEAD`.
+
+   ```bash
+   uv build -o /tmp/pykissembed-dist .
+   uv build -o /tmp/pykissembed-dist pykissembed_cloud
+   ls /tmp/pykissembed-dist
+   ```
+
+6. **Push the commit, then the tag.** Pushing the tag starts both publish
+   workflows.
+
+   ```bash
+   git push origin main
+   git push origin vX.Y.Z
+   ```
+
+7. **Watch the workflows and check TestPyPI.**
+
+   ```bash
+   gh run list --limit 4               # the two publish-testpypi runs
+   gh run watch <run-id> --exit-status
+   curl -s https://test.pypi.org/pypi/pykissembed/X.Y.Z/json | head -c 300
+   curl -s https://test.pypi.org/pypi/pykissembed-cloud/X.Y.Z/json | head -c 300
+   ```
+
+   The releases then appear at
+   `https://test.pypi.org/project/pykissembed/X.Y.Z/` and
+   `https://test.pypi.org/project/pykissembed-cloud/X.Y.Z/`.
+
+**If a publish fails,** fix the cause (often an expired token) and rerun
+the workflow on the tag, not on `main`. Once `main` has moved past the tag,
+a build from it gets a `.dev` version with a local `+g<hash>` suffix, which
+TestPyPI rejects.
+
+```bash
+gh workflow run publish-testpypi.yml --ref vX.Y.Z
+gh workflow run publish-testpypi-cloud.yml --ref vX.Y.Z
+```
+
+TestPyPI never accepts the same file name twice, even after you delete the
+release, so an uploaded version cannot be replaced. The workflows use
+`skip-existing`, so re-pushing a tag leaves it as it is. To ship a
+correction, release the next patch version.
+
+---
+
 
 ## License
 
