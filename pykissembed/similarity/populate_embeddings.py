@@ -284,11 +284,7 @@ def _find_uncached(
     list[FunctionInfo]
         Functions whose embeddings are not yet cached.
     """
-    return [
-        f
-        for f in functions
-        if get_cached_embedding(baselines, get_content_hash(f, hash_attr), cache_key) is None
-    ]
+    return [f for f in functions if get_cached_embedding(baselines, get_content_hash(f, hash_attr), cache_key) is None]
 
 
 def _without_blank_texts(
@@ -401,18 +397,13 @@ def _populate_provider(
         # would shift every later one onto the wrong function and quietly
         # corrupt the cache. get_embeddings_batch already rejects a wrong
         # count per request; strict=True is the backstop.
-        new_embeddings = {
-            getattr(func, hash_attr): emb for func, emb in zip(uncached, embeddings, strict=True)
-        }
+        new_embeddings = {getattr(func, hash_attr): emb for func, emb in zip(uncached, embeddings, strict=True)}
         merge_embedding_caches(baselines, {cfg.cache_key: new_embeddings})
         _emit(f"{cfg.label}: cached {len(uncached)} new embeddings")
         return len(uncached)
     except ModuleNotFoundError as e:
         _emit(
-            (
-                f"{cfg.label}: skipping — '{e.name}' is not installed "
-                "(install 'pykissembed[cloud]' to enable cloud population)"
-            ),
+            (f"{cfg.label}: skipping — '{e.name}' is not installed (install 'pykissembed[cloud]' to enable cloud population)"),
         )
         return 0
     except _ProviderRequestError as e:
@@ -483,8 +474,7 @@ def _populate_jina(baselines: Baselines, functions: list[FunctionInfo], cfg: _Ji
     uncached = [
         func
         for func in functions
-        if query_cache.get(get_content_hash(func, hash_attr)) is None
-        or passage_cache.get(get_content_hash(func, hash_attr)) is None
+        if query_cache.get(get_content_hash(func, hash_attr)) is None or passage_cache.get(get_content_hash(func, hash_attr)) is None
     ]
     if not uncached:
         _emit(f"{cfg.label}: all functions already cached")
@@ -514,10 +504,7 @@ def _populate_jina(baselines: Baselines, functions: list[FunctionInfo], cfg: _Ji
         return len(uncached)
     except ModuleNotFoundError as e:
         _emit(
-            (
-                f"{cfg.label}: skipping — '{e.name}' is not installed "
-                "(install 'pykissembed[cloud]' to enable cloud population)"
-            ),
+            (f"{cfg.label}: skipping — '{e.name}' is not installed (install 'pykissembed[cloud]' to enable cloud population)"),
         )
         return 0
     except _ProviderRequestError as e:
@@ -675,11 +662,7 @@ def cli_provider_name(cache_key: str) -> str:
     return (
         # Strip the outer "_embeddings" suffix first to expose Jina's role
         # suffix; both roles map to the same CLI provider.
-        cache_key
-        .removesuffix("_embeddings")
-        .removesuffix("_query")
-        .removesuffix("_passage")
-        .replace("_", "-")
+        cache_key.removesuffix("_embeddings").removesuffix("_query").removesuffix("_passage").replace("_", "-")
     )
 
 
@@ -794,11 +777,7 @@ def _populate_combined_scoped(
     int
         Number of combined embeddings rebuilt.
     """
-    previous_combined = (
-        dict(_get_embedding_cache(baselines, REGISTRY.combined.cache_key))
-        if replace_text_hashes is not None
-        else None
-    )
+    previous_combined = dict(_get_embedding_cache(baselines, REGISTRY.combined.cache_key)) if replace_text_hashes is not None else None
     _update_function_hashes(baselines, functions)
     member_gaps = _combined_member_gaps(baselines, functions)
     if member_gaps:
@@ -1037,10 +1016,7 @@ def _require_canonical_provider(provider: str) -> None:
         env_var, _ = _PROVIDER_CREDENTIALS[family]
         text_variant = f"{family}-text"
         ast_variant = f"{family}-ast"
-        msg = (
-            f"Provider {provider!r} is ambiguous. Choose {text_variant!r} or "
-            f"{ast_variant!r}; both use {env_var}."
-        )
+        msg = f"Provider {provider!r} is ambiguous. Choose {text_variant!r} or {ast_variant!r}; both use {env_var}."
         raise PopulationError(msg)
     choices = ", ".join((*_ALL_PROVIDERS, "all"))
     msg = f"Unknown provider {provider!r}. Canonical choices: {choices}."
@@ -1097,10 +1073,7 @@ def _missing_for_provider(
         raw_cache = baselines.get(cache_key)
         cache = raw_cache if is_embedding_cache(raw_cache) else {}
         caches.append((cache, REGISTRY.by_cache_key(cache_key).hash_field))
-    return sum(
-        any(getattr(function, hash_field) not in cache for cache, hash_field in caches)
-        for function in functions
-    )
+    return sum(any(getattr(function, hash_field) not in cache for cache, hash_field in caches) for function in functions)
 
 
 def _configured_credential(provider: str) -> str | None:
@@ -1250,12 +1223,7 @@ def _populate_all(
     if member_gaps:
         details = ", ".join(f"{name}: {count}" for name, count in member_gaps.items())
         unresolved.append(f"combined: member caches incomplete ({details})")
-    elif not (
-        fetched == 0
-        and not unresolved
-        and not hashes_changed
-        and _missing_for_provider(baselines, functions, "combined") == 0
-    ):
+    elif not (fetched == 0 and not unresolved and not hashes_changed and _missing_for_provider(baselines, functions, "combined") == 0):
         rebuilt = _populate_combined_scoped(
             baselines,
             functions,
@@ -1265,9 +1233,7 @@ def _populate_all(
     else:
         _emit("combined: all scanned functions already cached")
 
-    any_missing = any(
-        _missing_for_provider(baselines, functions, provider) for provider in _ALL_PROVIDERS
-    )
+    any_missing = any(_missing_for_provider(baselines, functions, provider) for provider in _ALL_PROVIDERS)
     if unresolved and any_missing and not performed:
         # Only fatal when nothing at all succeeded. A partial run still leaves
         # usable caches behind, so the missing pieces are reported rather than
@@ -1302,8 +1268,7 @@ def _resolve_scan_directories(paths: list[_Path] | None) -> list[_Path] | None:
     invalid = [path for path in resolved if not path.is_dir()]
     if invalid:
         raise PopulationError(
-            "Embedding scan paths must be existing directories: "
-            + ", ".join(str(path) for path in invalid),
+            "Embedding scan paths must be existing directories: " + ", ".join(str(path) for path in invalid),
         )
     return collapse_scan_directories(resolved)
 
@@ -1346,9 +1311,7 @@ def populate_provider_embeddings(
     _emit("Loading baselines and extracting functions...")
     baselines = load_baselines()
     functions = (
-        extract_all_function_infos(min_loc=1)
-        if directories is None
-        else extract_function_infos_from_directories(directories, min_loc=1)
+        extract_all_function_infos(min_loc=1) if directories is None else extract_function_infos_from_directories(directories, min_loc=1)
     )
     _emit(f"Found {len(functions)} functions in codebase")
 
@@ -1359,9 +1322,7 @@ def populate_provider_embeddings(
     hashes_before = dict(_get_function_hashes(baselines))
     # Resolve ownership before synchronizing identities: once stale scoped
     # entries are removed, shared text hashes cannot be distinguished safely.
-    replace_combined_hashes = (
-        _scoped_text_hashes(baselines, directories) if directories is not None else None
-    )
+    replace_combined_hashes = _scoped_text_hashes(baselines, directories) if directories is not None else None
     if replace_combined_hashes is not None:
         # The scan found the authoritative current set, so anything sharing a
         # text hash in scope must be rebuilt even if an identical hash already

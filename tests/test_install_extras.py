@@ -67,11 +67,7 @@ def _requirement_name(requirement: str) -> str:
 
 def _assert_no_forbidden(names: set[str]) -> None:
     """Assert that *names* contains no retired heavy distribution."""
-    forbidden = sorted(
-        name
-        for name in names
-        if name in FORBIDDEN_DISTRIBUTIONS or name.startswith(("cuda-", "nvidia-"))
-    )
+    forbidden = sorted(name for name in names if name in FORBIDDEN_DISTRIBUTIONS or name.startswith(("cuda-", "nvidia-")))
     assert forbidden == []
 
 
@@ -116,7 +112,7 @@ def _make_consumer_project(tmp_path: Path, find_links: Path, extra: str | None) 
     pyproject = textwrap.dedent(
         f"""
         [project]
-        name = "consumer-{extra or 'core'}"
+        name = "consumer-{extra or "core"}"
         version = "0.0.0"
         requires-python = ">=3.14,<3.15"
         dependencies = ["{requirement}"]
@@ -178,9 +174,7 @@ def _run_metadata_probe(venv_python: Path) -> tuple[set[str], dict[str, str], se
     )
     values = dict(line.split("=", 1) for line in result.stdout.splitlines())
     distributions = set(filter(None, values["DISTS"].split(",")))
-    entry_points = dict(
-        item.split("=", 1) for item in filter(None, values["EPS"].split(","))
-    )
+    entry_points = dict(item.split("=", 1) for item in filter(None, values["EPS"].split(",")))
     active = set(filter(None, values["ACTIVE"].split(",")))
     return distributions, entry_points, active
 
@@ -232,11 +226,7 @@ def test_isolated_install_is_cloud_only(tmp_path: Path, extra: str | None) -> No
         check=True,
     )
     distributions, entry_points, active = _run_metadata_probe(consumer_python)
-    forbidden = sorted(
-        name
-        for name in distributions
-        if name in FORBIDDEN_DISTRIBUTIONS or name.startswith(("cuda-", "nvidia-"))
-    )
+    forbidden = sorted(name for name in distributions if name in FORBIDDEN_DISTRIBUTIONS or name.startswith(("cuda-", "nvidia-")))
     assert forbidden == []
     assert "local" not in entry_points
     assert "local" not in active

@@ -68,10 +68,7 @@ def _is_string_list(value: object) -> TypeGuard[list[str]]:
 
 def _is_requirement_list(value: object) -> TypeGuard[list[_Requirement]]:
     return is_json_list(value) and all(
-        is_json_object(item)
-        and isinstance(item.get("name"), str)
-        and _is_string_list(item.get("extra", []))
-        for item in value
+        is_json_object(item) and isinstance(item.get("name"), str) and _is_string_list(item.get("extra", [])) for item in value
     )
 
 
@@ -82,10 +79,7 @@ def _is_locked_package(value: object) -> TypeGuard[_LockedPackage]:
     return (
         isinstance(value.get("name"), str)
         and _is_requirement_list(value.get("dependencies", []))
-        and all(
-            is_json_object(group) and all(map(_is_requirement_list, group.values()))
-            for group in groups
-        )
+        and all(is_json_object(group) and all(map(_is_requirement_list, group.values())) for group in groups)
     )
 
 
@@ -125,26 +119,19 @@ def _canonical_dependency_name(requirement: str) -> str:
     return match.group().lower().replace("_", "-")
 
 
-def _assert_allowed(
-    names: set[str], *, source: Path, gpu_dependencies: set[str] | None = None
-) -> None:
+def _assert_allowed(names: set[str], *, source: Path, gpu_dependencies: set[str] | None = None) -> None:
     """Reject retired packages and GPU packages outside the optional GPU graph."""
     gpu_dependencies = gpu_dependencies or set()
     forbidden = sorted(
         name
         for name in names
         if (name in FORBIDDEN_PACKAGES and name != "pandas")
-        or (
-            (name == "pandas" or name.startswith(FORBIDDEN_PREFIXES))
-            and name not in gpu_dependencies
-        )
+        or ((name == "pandas" or name.startswith(FORBIDDEN_PREFIXES)) and name not in gpu_dependencies)
     )
     assert not forbidden, f"{source.relative_to(REPO_ROOT)} contains {forbidden!r}"
 
 
-def _locked_dependencies(
-    packages: dict[str, _LockedPackage], roots: list[_Requirement]
-) -> set[str]:
+def _locked_dependencies(packages: dict[str, _LockedPackage], roots: list[_Requirement]) -> set[str]:
     """Return distributions reachable from *roots* in a uv lock.
 
     Returns
@@ -152,11 +139,7 @@ def _locked_dependencies(
     set[str]
         Distribution names, including requested dependency extras.
     """
-    pending = [
-        (requirement["name"], extra)
-        for requirement in roots
-        for extra in (None, *requirement.get("extra", []))
-    ]
+    pending = [(requirement["name"], extra) for requirement in roots for extra in (None, *requirement.get("extra", []))]
     visited: set[tuple[str, str | None]] = set()
     while pending:
         name, extra = pending.pop()
@@ -213,9 +196,7 @@ def test_locks_have_no_forbidden_distributions(lockfile: Path) -> None:
                 *(item for extra, items in optional.items() if extra != "gpu" for item in items),
                 *(item for items in root.get("dev-dependencies", {}).values() for item in items),
             ]
-            gpu_dependencies = _locked_dependencies(packages, gpu_roots) - _locked_dependencies(
-                packages, other_roots
-            )
+            gpu_dependencies = _locked_dependencies(packages, gpu_roots) - _locked_dependencies(packages, other_roots)
     _assert_allowed(set(packages), source=lockfile, gpu_dependencies=gpu_dependencies)
 
 

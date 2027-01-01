@@ -91,11 +91,7 @@ def owners(tree: ast.Module) -> list[Owner]:
         Nodes that may carry a docstring; the list index is the owner id.
     """
     found: list[Owner] = [tree]
-    found.extend(
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-    )
+    found.extend(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef))
     return found
 
 
@@ -185,11 +181,7 @@ def locate(source: str, tree: ast.Module) -> list[Slot]:
         first = owner.body[0]
         doc = ast.get_docstring(owner, clean=False)
         # A decorated first statement starts at its first decorator line.
-        decorators = (
-            first.decorator_list
-            if isinstance(first, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-            else []
-        )
+        decorators = first.decorator_list if isinstance(first, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) else []
         row = min([first.lineno, *(d.lineno for d in decorators)]) if doc is None else first.lineno
         col = _char_col(source, starts, row, first.col_offset)
         line_head = source[starts[row - 1] : starts[row - 1] + col]
@@ -302,11 +294,7 @@ def _is_docstring(statement: ast.stmt) -> bool:
     bool
         ``True`` for a docstring statement.
     """
-    return (
-        isinstance(statement, ast.Expr)
-        and isinstance(statement.value, ast.Constant)
-        and isinstance(statement.value.value, str)
-    )
+    return isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str)
 
 
 def code_fingerprint(source: str) -> str:
@@ -458,9 +446,7 @@ class Ruff:
     executable: str | None = field(default_factory=lambda: shutil.which("ruff"))
     preview: bool = False
 
-    def _run(
-        self, args: list[str], source: str, path: Path
-    ) -> subprocess.CompletedProcess[str] | None:
+    def _run(self, args: list[str], source: str, path: Path) -> subprocess.CompletedProcess[str] | None:
         """Run ruff on *source* through stdin, retrying in preview mode once.
 
         Parameters
@@ -480,11 +466,7 @@ class Ruff:
         if self.executable is None:
             return None
         result = self._invoke(args, source, path)
-        if (
-            result.returncode == _RUFF_ERROR_EXIT
-            and not self.preview
-            and "preview" in result.stderr
-        ):
+        if result.returncode == _RUFF_ERROR_EXIT and not self.preview and "preview" in result.stderr:
             # Configs that select rules by name are only accepted with --preview.
             self.preview = True
             result = self._invoke(args, source, path)

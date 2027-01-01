@@ -71,17 +71,11 @@ def check_params(doc: Docstring, facts: Facts, extra: frozenset[str], ctx: RuleC
     if not facts.signature_known:
         return
     has_section = doc.find("Parameters") is not None
-    documented = set(documented_names(doc, "Parameters")) | set(
-        documented_names(doc, "Other Parameters")
-    )
+    documented = set(documented_names(doc, "Parameters")) | set(documented_names(doc, "Other Parameters"))
     missing = [p for p in facts.params if bare_name(p.name) not in documented | extra]
     # Without a Parameters section, a lone parameter is usually self-explanatory,
     # and a partner docstring (class or __init__) may document them instead.
-    if (
-        missing
-        and (has_section or len(facts.params) >= _MIN_PARAMS_WITHOUT_SECTION)
-        and (has_section or not extra)
-    ):
+    if missing and (has_section or len(facts.params) >= _MIN_PARAMS_WITHOUT_SECTION) and (has_section or not extra):
         for param in missing:
             ctx.note(
                 "DF022",

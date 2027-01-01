@@ -77,10 +77,7 @@ def _stacked(
         Array of shape ``(len(functions), dim)``.
     """
     # A missing hash contributes a zero row so row i always maps to functions[i].
-    rows = [
-        vec if (vec := cache.get(get_content_hash(func, hash_field))) is not None else [0.0] * dim
-        for func in functions
-    ]
+    rows = [vec if (vec := cache.get(get_content_hash(func, hash_field))) is not None else [0.0] * dim for func in functions]
     return np.array(rows, dtype=np.float32) if rows else np.zeros((0, dim), dtype=np.float32)
 
 

@@ -244,9 +244,7 @@ def _run_similarity_test(
 
     # Jina providers are asymmetric (query/passage) and use a dedicated
     # symmetrized-matrix path; every other provider uses single-vector cosine.
-    run_checks = (
-        run_jina_similarity_checks if provider.standalone else run_provider_similarity_checks
-    )
+    run_checks = run_jina_similarity_checks if provider.standalone else run_provider_similarity_checks
     run_checks(
         baselines=shared_baselines,
         functions=functions,

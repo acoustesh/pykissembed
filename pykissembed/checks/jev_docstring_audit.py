@@ -235,15 +235,9 @@ _SCORE_QUESTION_ID = "docstring_score"
 #   0  2+ Major, or no docstring
 _SCORE_LEVELS: tuple[str, ...] = (
     # 0
-    (
-        "No docstring at all; or a docstring carrying at least 2 Major Errors, "
-        "Inaccuracies, Omissions or Deviations."
-    ),
+    ("No docstring at all; or a docstring carrying at least 2 Major Errors, Inaccuracies, Omissions or Deviations."),
     # 1
-    (
-        "Docstring present, with 1 Major Error, Inaccuracy, Omission or "
-        "Deviation, or with 3 or more Moderate ones."
-    ),
+    ("Docstring present, with 1 Major Error, Inaccuracy, Omission or Deviation, or with 3 or more Moderate ones."),
     # 2
     "Docstring present, with 1 or 2 Moderate Errors, Inaccuracies, Omissions or Deviations.",
     # 3
@@ -605,10 +599,7 @@ _AUDIT = AuditSpec(
     failure_line=_docstring_failure_line,
     bar_text=_docstring_bar_text,
     failure_verb="scored ",
-    failure_footer=(
-        f" Adjust {_MIN_SCORE_KEY!r} / {_TEST_MIN_SCORE_KEY!r} in "
-        f"{BASELINE_FILENAME} to change the bars."
-    ),
+    failure_footer=(f" Adjust {_MIN_SCORE_KEY!r} / {_TEST_MIN_SCORE_KEY!r} in {BASELINE_FILENAME} to change the bars."),
 )
 
 

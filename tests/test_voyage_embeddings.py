@@ -66,10 +66,7 @@ def _success_payload(texts: list[str]) -> dict[str, object]:
         Voyage-style JSON response payload.
     """
     return {
-        "data": [
-            {"index": index, "embedding": [index, float(len(text))]}
-            for index, text in reversed(list(enumerate(texts)))
-        ],
+        "data": [{"index": index, "embedding": [index, float(len(text))]} for index, text in reversed(list(enumerate(texts)))],
     }
 
 

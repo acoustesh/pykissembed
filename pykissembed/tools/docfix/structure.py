@@ -139,9 +139,7 @@ def _convert_google(section: Section, facts: Facts | None) -> list[str] | None:
     return body
 
 
-def _sphinx_sections(
-    fields: list[SphinxField], facts: Facts | None
-) -> dict[str, list[Entry]] | None:
+def _sphinx_sections(fields: list[SphinxField], facts: Facts | None) -> dict[str, list[Entry]] | None:
     """Group reST fields into NumPy section entries.
 
     Parameters
@@ -259,9 +257,7 @@ def normalize_headers(doc: Docstring, ctx: RuleContext) -> None:
         title = section.header[0].strip()
         if title != section.name and ctx.fix("DF011", f"renamed {title!r} to {section.name!r}"):
             section.header = [section.name, *section.header[1:]]
-        if section.header != wanted and ctx.fix(
-            "DF012", f"normalised the {section.name} underline"
-        ):
+        if section.header != wanted and ctx.fix("DF012", f"normalised the {section.name} underline"):
             section.header = wanted
         if _indented_body(section.body):
             # A NumPy title over a Google-style (indented) body.

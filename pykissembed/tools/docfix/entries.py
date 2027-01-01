@@ -41,17 +41,19 @@ _DASH_DESC = re.compile(_NAMES + r"\s+--\s+(?P<desc>.+?)\s*$")
 _BARE_COLON = re.compile(_NAMES + r"\s*:\s*$")
 # Only these are compared for DF027: richer types have too many spellings
 # (Optional[int], int | None, typing.List) to call a mismatch reliably.
-_SIMPLE_BUILTINS = frozenset({
-    "int",
-    "str",
-    "float",
-    "bool",
-    "bytes",
-    "list",
-    "dict",
-    "tuple",
-    "set",
-})
+_SIMPLE_BUILTINS = frozenset(
+    {
+        "int",
+        "str",
+        "float",
+        "bool",
+        "bytes",
+        "list",
+        "dict",
+        "tuple",
+        "set",
+    }
+)
 
 
 def _canonical_entry(entry: Entry, known: frozenset[str]) -> Entry | None:
@@ -146,20 +148,12 @@ def _fix_stars_and_implicit(entries: list[Entry], facts: Facts, ctx: RuleContext
     kept: list[Entry] = []
     for entry in entries:
         names = entry.names()
-        if (
-            facts.implicit
-            and names == [facts.implicit]
-            and ctx.fix("DF025", f"removed the implicit {facts.implicit!r} entry")
-        ):
+        if facts.implicit and names == [facts.implicit] and ctx.fix("DF025", f"removed the implicit {facts.implicit!r} entry"):
             # The only fix allowed to delete words: declare them to the guard.
             ctx.allowance.update(prose_words("\n".join((entry.header, *entry.desc))))
             continue
         name, kind = entry.split(type_first=False)
-        if (
-            len(names) == 1
-            and names[0] in starred
-            and ctx.fix("DF024", f"documented {name!r} as {starred[name]!r}")
-        ):
+        if len(names) == 1 and names[0] in starred and ctx.fix("DF024", f"documented {name!r} as {starred[name]!r}"):
             kept.append(Entry(f"{starred[name]} : {kind}" if kind else starred[name], entry.desc))
         else:
             kept.append(entry)
@@ -189,9 +183,7 @@ def _fix_order(entries: list[Entry], facts: Facts, ctx: RuleContext) -> list[Ent
     # A stale or unreadable entry has no position; DF023 reports it instead.
     if any(key is None for key in keys):
         return entries
-    ordered = [
-        entry for _, entry in sorted(zip(keys, entries, strict=True), key=lambda kv: kv[0] or 0)
-    ]
+    ordered = [entry for _, entry in sorted(zip(keys, entries, strict=True), key=lambda kv: kv[0] or 0)]
     if ordered != entries and ctx.fix("DF021", "reordered parameters to match the signature"):
         return ordered
     return entries
@@ -230,15 +222,8 @@ def _fix_types(entries: list[Entry], facts: Facts, ctx: RuleContext) -> list[Ent
         ):
             out.append(Entry(typed, entry.desc))
             continue
-        if (
-            annotation is not None
-            and kind in _SIMPLE_BUILTINS
-            and annotation in _SIMPLE_BUILTINS
-            and kind != annotation
-        ):
-            ctx.note(
-                "DF027", f"{name!r} documented as {kind!r} but annotated {annotation!r}", "report"
-            )
+        if annotation is not None and kind in _SIMPLE_BUILTINS and annotation in _SIMPLE_BUILTINS and kind != annotation:
+            ctx.note("DF027", f"{name!r} documented as {kind!r} but annotated {annotation!r}", "report")
         out.append(entry)
     return out
 
@@ -301,9 +286,5 @@ def fix_returns(doc: Docstring, ctx: RuleContext) -> None:
         return
     text = entries[0].header.strip()
     # A lone sentence where the type belongs: move it under the annotation.
-    if (
-        " " in text
-        and not looks_like_type(text)
-        and ctx.fix("DF032", f"typed Returns as {annotation!r}")
-    ):
+    if " " in text and not looks_like_type(text) and ctx.fix("DF032", f"typed Returns as {annotation!r}"):
         section.body = [annotation, INDENT + text]

@@ -31,9 +31,7 @@ from pykissembed.plugin import (
 )
 
 
-def _make_config(
-    args: list[str], *, all_flag: bool = False, collect_only: bool = False
-) -> MagicMock:
+def _make_config(args: list[str], *, all_flag: bool = False, collect_only: bool = False) -> MagicMock:
     """Build a minimal mock of ``pytest.Config`` for ``_decide_injection``.
 
     The decision helper only reads three things from the config:
@@ -204,9 +202,7 @@ class TestDecideInjection:
             ],
         )
         candidate = fake_checks_dir / "code_complexity.py"
-        assert _decide_injection(cfg, fake_checks_dir) == (
-            f"{candidate}::TestDocstringCoverage::test_docstring_coverage"
-        )
+        assert _decide_injection(cfg, fake_checks_dir) == (f"{candidate}::TestDocstringCoverage::test_docstring_coverage")
 
     @staticmethod
     def test_nodeid_from_elsewhere_class_only_selector(
@@ -444,9 +440,7 @@ class TestSubprocessCollection:
             check=False,
         )
 
-        assert result.returncode == 0, (
-            f"consumer cache-mode test failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-        )
+        assert result.returncode == 0, f"consumer cache-mode test failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
     @staticmethod
     def test_conflicting_cloud_policy_flags_fail_before_collection(tmp_path: Path) -> None:
@@ -523,11 +517,7 @@ class TestSubprocessCollection:
         # pykissembed check tests appear, because the user's NodeId
         # smart-restricted the plugin injection to nothing matching
         # (since "test_user.py" is not a pykissembed check stem).
-        collected = [
-            line
-            for line in result.stdout.splitlines()
-            if "::" in line and "no tests ran" not in line.lower()
-        ]
+        collected = [line for line in result.stdout.splitlines() if "::" in line and "no tests ran" not in line.lower()]
         assert collected == [
             "tests/test_user.py::test_user_passes",
         ], (
@@ -572,8 +562,7 @@ class TestSubprocessCollection:
         # Python file reference (`{stem}.py` in the NodeId).
         for stem in _CHECK_STEMS:
             assert f"{stem}.py" in result.stdout, (
-                f"expected {stem} to be collected with --pykissembed-all, "
-                f"got:\n{result.stdout}\nstderr:\n{result.stderr}"
+                f"expected {stem} to be collected with --pykissembed-all, got:\n{result.stdout}\nstderr:\n{result.stderr}"
             )
 
     @staticmethod
@@ -612,9 +601,7 @@ class TestSubprocessCollection:
         assert result.returncode in {0, 5}, result.stderr
         # No check stem should appear in the collected output.
         for stem in _CHECK_STEMS:
-            assert stem not in result.stdout, (
-                f"bare `pytest` should not auto-collect {stem}, got:\n{result.stdout}"
-            )
+            assert stem not in result.stdout, f"bare `pytest` should not auto-collect {stem}, got:\n{result.stdout}"
 
     @staticmethod
     def test_bare_collect_only_discovers_the_battery(
@@ -660,8 +647,7 @@ class TestSubprocessCollection:
         assert result.returncode == 0, result.stderr
         for stem in _CHECK_STEMS:
             assert f"{stem}.py" in result.stdout, (
-                f"expected {stem} to be discoverable via --collect-only, "
-                f"got:\n{result.stdout}\nstderr:\n{result.stderr}"
+                f"expected {stem} to be discoverable via --collect-only, got:\n{result.stdout}\nstderr:\n{result.stderr}"
             )
 
     @staticmethod
@@ -717,11 +703,7 @@ class TestSubprocessCollection:
         )
         assert result.returncode == 0, result.stderr
         # Count how many times the test appears in the collected output.
-        collected = [
-            line
-            for line in result.stdout.splitlines()
-            if "test_docstring_format" in line and "::" in line
-        ]
+        collected = [line for line in result.stdout.splitlines() if "test_docstring_format" in line and "::" in line]
         assert len(collected) == 1, (
             f"expected test_docstring_format to be collected exactly once, "
             f"but found {len(collected)} times:\n{chr(10).join(collected)}\n\n"
@@ -846,9 +828,7 @@ class TestMixedRunDeselection:
         str
             Path to ``pykissembed/checks/no_suppressions.py``.
         """
-        return str(
-            Path(__file__).resolve().parents[1] / "pykissembed" / "checks" / "no_suppressions.py"
-        )
+        return str(Path(__file__).resolve().parents[1] / "pykissembed" / "checks" / "no_suppressions.py")
 
     def test_mixed_run_passes_checks_without_running(self, tmp_path: Path) -> None:
         """Project test + check file → the check is kept but its fixtures never run."""

@@ -128,17 +128,9 @@ def _string_statement_lines(source: str, metrics: object) -> int:
         return _get_int_attr(metrics, "multi")
     covered: set[int] = set()
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Expr)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-        ):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             covered.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
-    return sum(
-        1
-        for lineno, line in enumerate(source.splitlines(), 1)
-        if lineno in covered and line.strip()
-    )
+    return sum(1 for lineno, line in enumerate(source.splitlines(), 1) if lineno in covered and line.strip())
 
 
 def _code_body_lines(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
@@ -165,12 +157,7 @@ def _code_body_lines(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
     # harmless.
     code_lines = total - 1
     body = node.body
-    if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
         ds = body[0]
         code_lines -= (ds.end_lineno or ds.lineno) - ds.lineno + 1
     return max(code_lines, 0)
@@ -239,9 +226,7 @@ def _file_stats(file_path: Path) -> CommentStats:
         return CommentStats(sloc=0, comments=0, density_pct=0.0)
     if file_path.suffix != ".py":
         code, comments = lang_ts.comment_stats(source, file_path.suffix)
-        return CommentStats(
-            sloc=code, comments=comments, density_pct=0.0 if code == 0 else 100.0 * comments / code
-        )
+        return CommentStats(sloc=code, comments=comments, density_pct=0.0 if code == 0 else 100.0 * comments / code)
     return _comment_density_from_source(source)
 
 
@@ -266,16 +251,12 @@ def _read_per_file_bounds(data: Mapping[str, object]) -> dict[str, dict[str, flo
         if not is_json_object(entry):
             continue
         bounds[path_key] = {
-            bound: float(number)
-            for bound, number in entry.items()
-            if isinstance(number, (int, float)) and not isinstance(number, bool)
+            bound: float(number) for bound, number in entry.items() if isinstance(number, (int, float)) and not isinstance(number, bool)
         }
     return bounds
 
 
-def _iter_density_files(
-    base_dir: Path, consumer_tests: Path, suffixes: frozenset[str]
-) -> Iterator[Path]:
+def _iter_density_files(base_dir: Path, consumer_tests: Path, suffixes: frozenset[str]) -> Iterator[Path]:
     """Yield density candidates outside the consumer's test code.
 
     Parameters
@@ -330,12 +311,8 @@ class TestCommentDensity:
         with locked_envelope(baseline_file, kind="density") as envelope:
             min_density = read_float(envelope.data, "min_density", DEFAULT_MIN_DENSITY)
             max_density = read_float(envelope.data, "max_density", DEFAULT_MAX_DENSITY)
-            aggregate_min_density = read_float(
-                envelope.data, "aggregate_min_density", DEFAULT_MIN_DENSITY
-            )
-            aggregate_max_density = read_float(
-                envelope.data, "aggregate_max_density", DEFAULT_MAX_DENSITY
-            )
+            aggregate_min_density = read_float(envelope.data, "aggregate_min_density", DEFAULT_MIN_DENSITY)
+            aggregate_max_density = read_float(envelope.data, "aggregate_max_density", DEFAULT_MAX_DENSITY)
             per_file = _read_per_file_bounds(envelope.data)
 
             violations: list[str] = []
@@ -344,9 +321,7 @@ class TestCommentDensity:
             total_comments = 0
             consumer_tests = (config.root / "tests").resolve()
             for base_dir in pykissembed_paths:
-                for py_file in _iter_density_files(
-                    base_dir, consumer_tests, config.source_suffixes
-                ):
+                for py_file in _iter_density_files(base_dir, consumer_tests, config.source_suffixes):
                     rel = py_file.relative_to(config.root)
                     key = str(rel)
                     stats = _file_stats(py_file)
@@ -396,7 +371,6 @@ class TestCommentDensity:
                 )
             if violations:
                 pytest.fail(
-                    f"Comment density violations (min {min_density}%, max {max_density}%):\n"
-                    + "\n".join(violations),
+                    f"Comment density violations (min {min_density}%, max {max_density}%):\n" + "\n".join(violations),
                     pytrace=False,
                 )

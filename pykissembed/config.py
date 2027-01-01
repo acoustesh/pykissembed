@@ -285,10 +285,7 @@ def _require_languages(value: object) -> list[str]:
     languages = _require_str_list(value, key="languages")
     unknown = sorted(set(languages) - LANGUAGE_SUFFIXES.keys())
     if unknown or not languages:
-        msg = (
-            f"[tool.pykissembed] 'languages' must be a non-empty subset of "
-            f"{sorted(LANGUAGE_SUFFIXES)}; unknown: {unknown}"
-        )
+        msg = f"[tool.pykissembed] 'languages' must be a non-empty subset of {sorted(LANGUAGE_SUFFIXES)}; unknown: {unknown}"
         raise ValueError(msg)
     return languages
 
@@ -396,9 +393,7 @@ def load_config(start: Path | None = None) -> PyqtestConfig:
 
     languages = _require_languages(section.get("languages", ["python"]))
     eslint_rules = _require_table(section.get("eslint_rules", {}), key="eslint_rules")
-    jev_require_jsdoc = _require_bool(
-        section.get("jev_require_jsdoc", False), key="jev_require_jsdoc"
-    )
+    jev_require_jsdoc = _require_bool(section.get("jev_require_jsdoc", False), key="jev_require_jsdoc")
 
     return PyqtestConfig(
         paths=paths or ["src"],

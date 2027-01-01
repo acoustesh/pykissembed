@@ -61,9 +61,7 @@ def _load_validator() -> Validator:
     TypeError
         If the packaged schema file does not contain a JSON object.
     """
-    schema_text = (
-        resources.files("pykissembed.schemas").joinpath("baselines.v1.json").read_text("utf-8")
-    )
+    schema_text = resources.files("pykissembed.schemas").joinpath("baselines.v1.json").read_text("utf-8")
     schema = load_json(schema_text)
     if not is_json_object(schema):
         msg = "baselines.v1.json must contain a JSON object"
@@ -166,11 +164,7 @@ def is_v1_envelope(value: object) -> TypeGuard[V1Envelope]:
     if not is_json_object(value):
         return False
     version: object = value.get("schema_version")
-    return (
-        version == SCHEMA_VERSION
-        and isinstance(value.get("kind"), str)
-        and isinstance(value.get("data"), dict)
-    )
+    return version == SCHEMA_VERSION and isinstance(value.get("kind"), str) and isinstance(value.get("data"), dict)
 
 
 def load_envelope(path: Path, kind: str) -> BaselineEnvelope:
@@ -291,9 +285,7 @@ def locked_envelope(path: Path, kind: str) -> Generator[BaselineEnvelope]:
         yield load_envelope(path, kind=kind)
 
 
-def ratchet(
-    data: Mapping[str, JsonValue], current: Mapping[str, JsonValue]
-) -> dict[str, JsonValue]:
+def ratchet(data: Mapping[str, JsonValue], current: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
     """Lower baselines where *current* is below the baseline.
 
     Refuses to raise baselines — a ratchet only goes downward. This
@@ -316,9 +308,7 @@ def ratchet(
     for key, baseline_value in data.items():
         current_value = current.get(key)
         if _is_nested_baseline(baseline_value):
-            result[key] = ratchet(
-                baseline_value, current_value if _is_nested_baseline(current_value) else {}
-            )
+            result[key] = ratchet(baseline_value, current_value if _is_nested_baseline(current_value) else {})
         elif isinstance(baseline_value, (int, float)) and isinstance(current_value, (int, float)):
             # Only ratchet if current is strictly better (lower)
             if current_value < baseline_value:

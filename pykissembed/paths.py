@@ -26,28 +26,30 @@ _COMMON_DIRS = ("src", "scripts", "lib")
 # Directories that should never be scanned for Python source files.
 # These are either virtual environments, build artifacts, or dependency
 # caches that contain third-party code (which may include non-UTF-8 files).
-_IGNORED_DIRS = frozenset({
-    ".basedpyright",
-    ".venv",
-    "venv",
-    ".env",
-    "env",
-    "__pycache__",
-    ".git",
-    ".hg",
-    ".svn",
-    "node_modules",
-    ".tox",
-    ".eggs",
-    ".mypy_cache",
-    ".pyright",
-    ".pytest_cache",
-    ".ruff_cache",
-    "build",
-    "dist",
-    ".pykissembed_cache",
-    "site-packages",
-})
+_IGNORED_DIRS = frozenset(
+    {
+        ".basedpyright",
+        ".venv",
+        "venv",
+        ".env",
+        "env",
+        "__pycache__",
+        ".git",
+        ".hg",
+        ".svn",
+        "node_modules",
+        ".tox",
+        ".eggs",
+        ".mypy_cache",
+        ".pyright",
+        ".pytest_cache",
+        ".ruff_cache",
+        "build",
+        "dist",
+        ".pykissembed_cache",
+        "site-packages",
+    }
+)
 
 
 # Directory names holding a consumer's test suite. The docstring and comment
@@ -80,9 +82,7 @@ def is_test_path(path: Path, base: Path) -> bool:
     return any(part in TEST_DIRS for part in path.relative_to(base).parts[:-1])
 
 
-def iter_source_files(
-    base_dir: Path, suffixes: frozenset[str], *, recursive: bool = True
-) -> list[Path]:
+def iter_source_files(base_dir: Path, suffixes: frozenset[str], *, recursive: bool = True) -> list[Path]:
     """Return every source file under *base_dir* with one of *suffixes*.
 
     Ignored and hidden directories (``_IGNORED_DIRS``, e.g. ``.venv/``,
@@ -108,18 +108,14 @@ def iter_source_files(
     for directory, dirnames, filenames in base_dir.walk():
         # Pruning in place stops walk() descending at all: rglob would list
         # every file in node_modules before it could be filtered out.
-        dirnames[:] = [
-            d for d in dirnames if recursive and d not in _IGNORED_DIRS and not d.startswith(".")
-        ]
+        dirnames[:] = [d for d in dirnames if recursive and d not in _IGNORED_DIRS and not d.startswith(".")]
         found.extend(
             directory / name
             for name in filenames
             # Dunder files (__init__.py, __main__.py, ...) are typically
             # re-export/entry-point boilerplate, not code meant to carry
             # docstring/complexity/similarity scoring.
-            if not name.startswith("__")
-            and not name.endswith(".d.ts")
-            and PurePath(name).suffix in suffixes
+            if not name.startswith("__") and not name.endswith(".d.ts") and PurePath(name).suffix in suffixes
         )
     # sorted(): directory listing order isn't stable across machines, and
     # baselines keyed by file path must not reorder between runs.

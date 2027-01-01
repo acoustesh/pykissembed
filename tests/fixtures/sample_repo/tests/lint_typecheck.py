@@ -90,10 +90,8 @@ def _run_ruff(paths: list[Path]) -> list[Mapping[str, object]]:
     ]
     try:
         # S603: fixed argv (resolved ruff binary + literal flags + configured paths).
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, timeout=120
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)
+    except OSError, subprocess.TimeoutExpired:
         return []
     if not result.stdout.strip():
         return []
@@ -116,10 +114,8 @@ def _run_pyright(paths: list[Path]) -> list[Mapping[str, object]]:
     cmd = [_resolve_tool("pyright"), "--outputjson", *[str(p) for p in paths]]
     try:
         # S603: fixed argv (resolved pyright binary + literal flags + configured paths).
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, timeout=120
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)
+    except OSError, subprocess.TimeoutExpired:
         return []
     if not result.stdout.strip():
         return []
@@ -232,9 +228,7 @@ def test_no_lint_or_type_errors(
     envelope = load_envelope(baseline_file, kind="lint_typecheck")
 
     if update_baselines:
-        envelope.data = {
-            "per_file": {f: len(d["ruff"]) + len(d["pyright"]) for f, d in report["files"].items()}
-        }
+        envelope.data = {"per_file": {f: len(d["ruff"]) + len(d["pyright"]) for f, d in report["files"].items()}}
         save_envelope(baseline_file, envelope)
         pytest.skip("Updated lint/typecheck baselines")
 
@@ -246,9 +240,7 @@ def test_no_lint_or_type_errors(
         baseline = per_file_baseline.get(file_path, 0)
         if count > baseline:
             detail = "\n".join(f"    ruff:   {d['code']}: {d['message']}" for d in diags["ruff"])
-            detail += "\n" + "\n".join(
-                f"    pyright: {d['code']}: {d['message']}" for d in diags["pyright"]
-            )
+            detail += "\n" + "\n".join(f"    pyright: {d['code']}: {d['message']}" for d in diags["pyright"])
             if baseline == 0:
                 new_violations.append(f"{file_path}: {count} diagnostics (new file)\n{detail}")
             else:

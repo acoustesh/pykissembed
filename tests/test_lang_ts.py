@@ -232,9 +232,7 @@ class TestComplexityGates:
     """The existing complexity gates measure TypeScript when it is enabled."""
 
     @staticmethod
-    def test_branchy_function_fails_cyclomatic_gate(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_branchy_function_fails_cyclomatic_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A TypeScript function over the CC threshold fails with its location."""
         branches = "\n".join(f"  if (x === {n}) return {n};" for n in range(16))
         src = _typescript_project(
@@ -243,35 +241,23 @@ class TestComplexityGates:
             f"/** Pick. */\nexport function pick(x: number) {{\n{branches}\n}}\n",
         )
         with pytest.raises(pytest.fail.Exception, match=r"src/module\.ts:2 - pick\(\) CC=17"):
-            code_complexity.TestCyclomaticComplexity.test_cyclomatic_complexity(
-                [src], update_baselines=False
-            )
+            code_complexity.TestCyclomaticComplexity.test_cyclomatic_complexity([src], update_baselines=False)
 
     @staticmethod
-    def test_missing_jsdoc_counts_toward_docstring_coverage(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_missing_jsdoc_counts_toward_docstring_coverage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """An undocumented TypeScript function is a missing docstring."""
         src = _typescript_project(tmp_path, monkeypatch, "export function bare() {}\n")
         with pytest.raises(pytest.fail.Exception, match=r"function bare \(module\.ts:1\)"):
-            code_complexity.TestDocstringCoverage.test_docstring_coverage(
-                [src], update_baselines=False
-            )
+            code_complexity.TestDocstringCoverage.test_docstring_coverage([src], update_baselines=False)
 
     @staticmethod
-    def test_typescript_only_tree_passes_maintainability_index(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_typescript_only_tree_passes_maintainability_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """MI is Python-only; radon must never score a TypeScript file 0.0."""
         src = _typescript_project(tmp_path, monkeypatch, "export function f() { return 1; }\n")
-        code_complexity.TestMaintainabilityIndex.test_maintainability_index(
-            [src], update_baselines=False
-        )
+        code_complexity.TestMaintainabilityIndex.test_maintainability_index([src], update_baselines=False)
 
     @staticmethod
-    def test_python_only_config_ignores_typescript(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_python_only_config_ignores_typescript(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Without ``typescript`` in ``languages`` nothing changes for consumers."""
         src = _typescript_project(tmp_path, monkeypatch, "export function bare() {}\n")
         config = PyqtestConfig(paths=["src"], root=tmp_path)
@@ -295,12 +281,8 @@ class TestSimilarityExtraction:
             tmp_path,
             "/** Adds one. */\nfunction f(a: number) {\n  // why\n  return a +\n    1;\n}\n",
         )
-        renamed = self._info(
-            tmp_path, "/** Adds one. */\nfunction f(b: number) { return b + 1; }\n"
-        )
-        redoc = self._info(
-            tmp_path, "/** Increments. */\nfunction f(a: number) { return a + 1; }\n"
-        )
+        renamed = self._info(tmp_path, "/** Adds one. */\nfunction f(b: number) { return b + 1; }\n")
+        redoc = self._info(tmp_path, "/** Increments. */\nfunction f(a: number) { return a + 1; }\n")
         assert base.hash == relaid.hash != renamed.hash
         assert base.text_hash != redoc.text_hash
         assert base.docstring == "Adds one."
@@ -308,9 +290,7 @@ class TestSimilarityExtraction:
     def test_constructors_are_skipped(self, tmp_path: Path) -> None:
         """Like ``__init__``, a constructor is never a similarity candidate."""
         path = tmp_path / "store.ts"
-        _ = path.write_text(
-            "class S {\n  constructor() { this.a = 1; }\n  get() { return 1; }\n}\n"
-        )
+        _ = path.write_text("class S {\n  constructor() { this.a = 1; }\n  get() { return 1; }\n}\n")
         assert {fn.name for fn in extract_function_infos_from_file(path)} == {"S", "S.get"}
 
     @staticmethod
@@ -335,17 +315,11 @@ class TestSimilarityExtraction:
         assert is_excluded_pair(box, function, [], [], class_function_proximity=0)
 
     @staticmethod
-    def test_refactor_maps_use_typescript_metrics(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_refactor_maps_use_typescript_metrics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Refactor-index maps carry ``path:dotted.name`` keys for TypeScript."""
         (tmp_path / "src").mkdir()
-        _ = (tmp_path / "src" / "x.ts").write_text(
-            "export const api = { get(a) { return a ? 1 : 2; } };\n", encoding="utf-8"
-        )
-        _ = (tmp_path / "pyproject.toml").write_text(
-            '[tool.pykissembed]\npaths = ["src"]\nlanguages = ["typescript"]\n', encoding="utf-8"
-        )
+        _ = (tmp_path / "src" / "x.ts").write_text("export const api = { get(a) { return a ? 1 : 2; } };\n", encoding="utf-8")
+        _ = (tmp_path / "pyproject.toml").write_text('[tool.pykissembed]\npaths = ["src"]\nlanguages = ["typescript"]\n', encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         reset_config_cache()
         cc, cog = load_all_complexity_maps()

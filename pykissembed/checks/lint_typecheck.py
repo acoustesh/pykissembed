@@ -152,10 +152,8 @@ def run_ruff(paths: list[Path]) -> list[Mapping[str, object]]:
     try:
         # S603: fixed argv (resolved ruff binary + literal flags + configured
         # directory paths); no shell involved.
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, timeout=120
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)
+    except OSError, subprocess.TimeoutExpired:
         # A missing or hung ruff yields "no diagnostics", which reads as a pass.
         # Deliberate — the gate must not block on a broken toolchain — but it
         # means a green run is only meaningful when ruff actually executed.
@@ -236,10 +234,8 @@ def run_basedpyright(paths: list[Path]) -> list[Mapping[str, object]]:
     try:
         # S603: fixed argv (resolved basedpyright binary + literal flags +
         # configured directory paths); no shell involved.
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, timeout=120
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)
+    except OSError, subprocess.TimeoutExpired:
         # Same silent-pass tradeoff as run_ruff above.
         return []
     if not result.stdout.strip():
@@ -250,9 +246,7 @@ def run_basedpyright(paths: list[Path]) -> list[Mapping[str, object]]:
     diagnostics = parsed.get("generalDiagnostics", [])
     if not is_json_list(diagnostics):
         return []
-    records: list[Mapping[str, object]] = [
-        item for item in diagnostics if is_json_object(item)
-    ]
+    records: list[Mapping[str, object]] = [item for item in diagnostics if is_json_object(item)]
     skipped = () if include_notebooks() else (".ipynb",)
     return [record for record in records if not _text(record, "file").endswith(skipped)]
 
@@ -384,11 +378,7 @@ def test_no_lint_or_type_errors(
     baseline_file = config.baseline_path / "lint_typecheck.json"
     with locked_envelope(baseline_file, kind="lint_typecheck") as envelope:
         if update_baselines:
-            envelope.data = {
-                "per_file": {
-                    f: len(d["ruff"]) + len(d["basedpyright"]) for f, d in report["files"].items()
-                }
-            }
+            envelope.data = {"per_file": {f: len(d["ruff"]) + len(d["basedpyright"]) for f, d in report["files"].items()}}
             save_envelope(baseline_file, envelope)
             pytest.skip("Updated lint/typecheck baselines")
 
@@ -399,12 +389,8 @@ def test_no_lint_or_type_errors(
             count = len(diags["ruff"]) + len(diags["basedpyright"])
             baseline = per_file_baseline.get(file_path, 0)
             if count > baseline:
-                detail = "\n".join(
-                    f"    ruff:   {d['code']}: {d['message']}" for d in diags["ruff"]
-                )
-                detail += "\n" + "\n".join(
-                    f"    basedpyright: {d['code']}: {d['message']}" for d in diags["basedpyright"]
-                )
+                detail = "\n".join(f"    ruff:   {d['code']}: {d['message']}" for d in diags["ruff"])
+                detail += "\n" + "\n".join(f"    basedpyright: {d['code']}: {d['message']}" for d in diags["basedpyright"])
                 if baseline == 0:
                     new_violations.append(f"{file_path}: {count} diagnostics (new file)\n{detail}")
                 else:

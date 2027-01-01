@@ -213,9 +213,7 @@ class TestLegacyGeneratedArgs:
         return settings_path
 
     @pytest.mark.parametrize("legacy_args", _LEGACY_ARGS)
-    def test_legacy_generated_args_are_migrated_without_force(
-        self, tmp_path: Path, legacy_args: str
-    ) -> None:
+    def test_legacy_generated_args_are_migrated_without_force(self, tmp_path: Path, legacy_args: str) -> None:
         """Normal sync drops the legacy generated ``--pykissembed-all`` argument."""
         settings_path = self._write_legacy_settings(tmp_path, legacy_args)
 

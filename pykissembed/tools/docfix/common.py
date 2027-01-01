@@ -283,9 +283,7 @@ def yield_type(facts: Facts) -> str:
     str
         The first type argument, or ``""`` when it cannot be read.
     """
-    match = re.fullmatch(
-        r"(?:[\w.]*\.)?(?:Async)?(?:Iterator|Iterable|Generator)\[(?P<args>.+)\]", facts.returns
-    )
+    match = re.fullmatch(r"(?:[\w.]*\.)?(?:Async)?(?:Iterator|Iterable|Generator)\[(?P<args>.+)\]", facts.returns)
     if match is None:
         return ""
     # Generator[Y, S, R] yields Y: cut at the first top-level comma only,

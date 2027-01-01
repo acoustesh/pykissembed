@@ -35,9 +35,7 @@ if TYPE_CHECKING:
 class GradeSymbol(Protocol):
     """Callable that grades one symbol from the cache or the API."""
 
-    def __call__(
-        self, state: SymbolState, *, api_key: str | None, conn: Connection
-    ) -> Grade | None:
+    def __call__(self, state: SymbolState, *, api_key: str | None, conn: Connection) -> Grade | None:
         """Return the symbol's grade.
 
         Parameters
@@ -205,18 +203,14 @@ def run_audit(
         states = [
             state
             for base_dir in paths
-            for state in extract_symbol_states(
-                base_dir, root=config.root, suffixes=config.source_suffixes
-            )
+            for state in extract_symbol_states(base_dir, root=config.root, suffixes=config.source_suffixes)
             if state.kind in spec.symbol_kinds and spec.include(state, config)
         ]
         if not states:
             pytest.skip(spec.empty_message)
         # Grade on this thread because SQLite connections are thread-bound.
         with closing(open_cache(config)) as conn:
-            failures, uncertain, ungraded = _grade_states(
-                spec, states, envelope.data, api_key, conn
-            )
+            failures, uncertain, ungraded = _grade_states(spec, states, envelope.data, api_key, conn)
         uncertain_detail, bar_note = spec.bar_text(envelope.data)
         failure_header = (
             f"{spec.label}: {len(failures)} symbol(s) {spec.failure_verb}{uncertain_detail} "

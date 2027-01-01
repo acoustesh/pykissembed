@@ -218,11 +218,7 @@ def _compute_current_for(baseline_name: str) -> dict[str, JsonValue]:
             return {}
         root = get_config().root
         report = build_report(run_ruff(paths), run_basedpyright(paths), root=root)
-        return {
-            "per_file": {
-                f: len(d["ruff"]) + len(d["basedpyright"]) for f, d in report["files"].items()
-            }
-        }
+        return {"per_file": {f: len(d["ruff"]) + len(d["basedpyright"]) for f, d in report["files"].items()}}
     msg = f"No current-diagnostics computer for {baseline_name}"
     raise NotImplementedError(msg)
 
@@ -256,7 +252,7 @@ def providers_list() -> None:
     for provider in registry.all():
         try:
             configured = provider.is_configured()
-        except (OSError, RuntimeError, TypeError, ValueError):
+        except OSError, RuntimeError, TypeError, ValueError:
             configured = False
         table.add_row(
             provider.name,
@@ -350,9 +346,7 @@ def populate_embeddings(
 def type_review(
     report: Annotated[
         Path,
-        typer.Option(
-            "--json", help="Path to a lint_typecheck_report.json produced by the lint gate."
-        ),
+        typer.Option("--json", help="Path to a lint_typecheck_report.json produced by the lint gate."),
     ],
 ) -> None:
     """Re-run ``basedpyright`` on each file that has basedpyright diagnostics in *report*.
@@ -413,10 +407,7 @@ def init(
         bool,
         typer.Option(
             "--force",
-            help=(
-                "Overwrite an existing [tool.pykissembed] block and any "
-                "conflicting .vscode/settings.json pytest values."
-            ),
+            help=("Overwrite an existing [tool.pykissembed] block and any conflicting .vscode/settings.json pytest values."),
         ),
     ] = False,
 ) -> None:
@@ -454,29 +445,15 @@ def init(
         detected_paths = _auto_detect_paths(config.root, text)
         paths_str = ", ".join(f'"{p}"' for p in detected_paths)
         existing_config = _toml_value(_parse_pyproject(text), "tool", "pykissembed")
-        cached_only_value = (
-            existing_config.get("cached_only") if is_json_object(existing_config) else None
-        )
-        cached_only_line = (
-            f"cached_only = {str(cached_only_value).lower()}\n"
-            if isinstance(cached_only_value, bool)
-            else ""
-        )
+        cached_only_value = existing_config.get("cached_only") if is_json_object(existing_config) else None
+        cached_only_line = f"cached_only = {str(cached_only_value).lower()}\n" if isinstance(cached_only_value, bool) else ""
 
-        block = (
-            "\n[tool.pykissembed]\n"
-            f"paths = [{paths_str}]\n"
-            'mode = "ratchet"\n'
-            'baseline_dir = "tests/baselines"\n'
-            f"{cached_only_line}"
-        )
+        block = f'\n[tool.pykissembed]\npaths = [{paths_str}]\nmode = "ratchet"\nbaseline_dir = "tests/baselines"\n{cached_only_line}'
         if "[tool.pykissembed]" in text:
             # Replace the existing block (very simple; assumes our own format).
             # Stop only at the next TOML table header (a "[" at line start),
             # not at any "[" -- values like `paths = ["."]` contain one too.
-            text = re.sub(
-                r"\[tool\.pykissembed\][\s\S]*?(?=\n\[|\Z)", block.strip() + "\n", text, count=1
-            )
+            text = re.sub(r"\[tool\.pykissembed\][\s\S]*?(?=\n\[|\Z)", block.strip() + "\n", text, count=1)
         else:
             text = text.rstrip() + "\n" + block
         _ = pyproject.write_text(text)
@@ -513,9 +490,7 @@ def _auto_detect_paths(root: Path, pyproject_text: str) -> list[str]:
         matching priority rule above.
     """
     data = _parse_pyproject(pyproject_text)
-    return (
-        _setuptools_source_paths(data) or _hatch_source_paths(data) or _default_source_paths(root)
-    )
+    return _setuptools_source_paths(data) or _hatch_source_paths(data) or _default_source_paths(root)
 
 
 def _parse_pyproject(pyproject_text: str) -> dict[str, object]:
@@ -630,9 +605,7 @@ def _package_roots(packages: object | None) -> list[str]:
     """
     if not is_json_list(packages):
         return []
-    return list(
-        dict.fromkeys(package.split("/", 1)[0] for package in packages if isinstance(package, str))
-    )
+    return list(dict.fromkeys(package.split("/", 1)[0] for package in packages if isinstance(package, str)))
 
 
 def _default_source_paths(root: Path) -> list[str]:
@@ -671,41 +644,21 @@ def docfix(
     ] = None,
     *,
     write: Annotated[bool, typer.Option("--write", help="Write verified fixes to disk.")] = False,
-    diff: Annotated[
-        bool, typer.Option("--diff", help="Show unified diffs of the changes.")
-    ] = False,
-    check: Annotated[
-        bool, typer.Option("--check", help="Exit 1 when fixable findings remain (CI mode).")
-    ] = False,
-    select: Annotated[
-        str, typer.Option("--select", help="Comma-separated DF codes to run; DF052 is opt-in.")
-    ] = "",
-    ignore: Annotated[
-        str, typer.Option("--ignore", help="Comma-separated DF codes to skip (DF002 = no ruff).")
-    ] = "",
-    symbol: Annotated[
-        list[str] | None, typer.Option("--symbol", help="Restrict to FILE::NAME (repeatable).")
-    ] = None,
+    diff: Annotated[bool, typer.Option("--diff", help="Show unified diffs of the changes.")] = False,
+    check: Annotated[bool, typer.Option("--check", help="Exit 1 when fixable findings remain (CI mode).")] = False,
+    select: Annotated[str, typer.Option("--select", help="Comma-separated DF codes to run; DF052 is opt-in.")] = "",
+    ignore: Annotated[str, typer.Option("--ignore", help="Comma-separated DF codes to skip (DF002 = no ruff).")] = "",
+    symbol: Annotated[list[str] | None, typer.Option("--symbol", help="Restrict to FILE::NAME (repeatable).")] = None,
     only_failing: Annotated[
         bool,
         typer.Option("--only-failing", help="Restrict to symbols the cached Jev gate grades fail."),
     ] = False,
-    allow_dirty: Annotated[
-        bool, typer.Option("--allow-dirty", help="Also write files with uncommitted changes.")
-    ] = False,
-    draft: Annotated[
-        bool, typer.Option("--draft", help="Fill missing prose with an OpenRouter model.")
-    ] = False,
-    grade: Annotated[
-        bool, typer.Option("--grade", help="Revert any edit that lowers the Jev docstring level.")
-    ] = False,
+    allow_dirty: Annotated[bool, typer.Option("--allow-dirty", help="Also write files with uncommitted changes.")] = False,
+    draft: Annotated[bool, typer.Option("--draft", help="Fill missing prose with an OpenRouter model.")] = False,
+    grade: Annotated[bool, typer.Option("--grade", help="Revert any edit that lowers the Jev docstring level.")] = False,
     model: Annotated[str, typer.Option("--model", help="OpenRouter model for --draft.")] = "",
-    max_calls: Annotated[
-        int, typer.Option("--max-calls", help="Budget of live --draft requests.")
-    ] = 50,
-    line_length: Annotated[
-        int, typer.Option("--line-length", help="Wrap width for drafted text.")
-    ] = 88,
+    max_calls: Annotated[int, typer.Option("--max-calls", help="Budget of live --draft requests.")] = 50,
+    line_length: Annotated[int, typer.Option("--line-length", help="Wrap width for drafted text.")] = 88,
     grade_tolerance: Annotated[
         float,
         typer.Option("--grade-tolerance", help="Jev level drop --grade treats as noise."),

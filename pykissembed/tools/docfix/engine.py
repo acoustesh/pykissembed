@@ -318,11 +318,7 @@ def _partner_doc(state: _FileState, owner: int, slots: dict[int, Slot]) -> str |
     partner: int | None = None
     if isinstance(node, ast.ClassDef):
         partner = next(
-            (
-                i
-                for i, p in state.parents.items()
-                if p == owner and getattr(state.owners[i], "name", "") == "__init__"
-            ),
+            (i for i, p in state.parents.items() if p == owner and getattr(state.owners[i], "name", "") == "__init__"),
             None,
         )
     elif getattr(node, "name", "") == "__init__" and parent is not None:
@@ -409,12 +405,7 @@ def _missing_slots(facts: Facts) -> list[str]:
     """
     # Class constructor parameters are drafted for __init__, not twice.
     slots = ["summary", *(f"param:{p.name}" for p in facts.params if facts.kind == "function")]
-    if (
-        facts.kind == "function"
-        and facts.documents_return
-        and facts.returns
-        and not facts.is_property
-    ):
+    if facts.kind == "function" and facts.documents_return and facts.returns and not facts.is_property:
         slots.append("returns")
     if facts.is_generator and yield_type(facts):
         slots.append("yields")
@@ -445,11 +436,7 @@ def _process_slot(state: _FileState, slot: Slot, slots: dict[int, Slot]) -> list
     # see; the original indentation is restored when the token is rendered.
     old = inspect.cleandoc(slot.value)
     partner = _partner_doc(state, slot.owner, slots)
-    extra: frozenset[str] = (
-        frozenset(documented_names(parse(partner), "Parameters"))
-        if partner is not None
-        else frozenset()
-    )
+    extra: frozenset[str] = frozenset(documented_names(parse(partner), "Parameters")) if partner is not None else frozenset()
     outcome = fix_docstring(
         old,
         _facts(state, slot.owner),
@@ -505,11 +492,7 @@ def _draft(state: _FileState, slot: Slot, wanted: list[str]) -> None:
     reason = _record_edit(state, slot, base, normalized, Counter())
     line, symbol = state.where(slot.owner)
     drafted_slots = ", ".join(sorted(drafts))
-    finding = (
-        Finding("DF001", reason, "skip")
-        if reason
-        else Finding("DF004", f"drafted {drafted_slots}", "fix")
-    )
+    finding = Finding("DF001", reason, "skip") if reason else Finding("DF004", f"drafted {drafted_slots}", "fix")
     state.findings.append(Located(line, symbol, finding))
 
 
@@ -567,14 +550,12 @@ def _ruff_pass(text: str, path: Path, options: Options, ruff: Ruff) -> str:
     try:
         same_code = code_skeleton(fixed) == code_skeleton(text)
         same_docs = diff_edits(text, fixed) is not None
-    except (SyntaxError, tokenize.TokenError, ValueError):
+    except SyntaxError, tokenize.TokenError, ValueError:
         return text
     return fixed if same_code and same_docs else text
 
 
-def transform(
-    key: str, original: str, path: Path, options: Options, ruff: Ruff, *, check: bool = True
-) -> FileResult:
+def transform(key: str, original: str, path: Path, options: Options, ruff: Ruff, *, check: bool = True) -> FileResult:
     """Compute the rewritten text of one file and its findings.
 
     The pipeline is ruff, then the docfix rules and drafts, then ruff again,
@@ -619,11 +600,7 @@ def transform(
     # A second ruff pass settles layout rules that react to our renames
     # (e.g. D413 once "Reference" becomes the last known section).
     staged = _ruff_pass(apply_edits(base, list(state.edits.values())), path, options, ruff)
-    edits = {
-        owner: edit
-        for owner, edit in (diff_edits(original, staged) or {}).items()
-        if _selected_owner(state, owner)
-    }
+    edits = {owner: edit for owner, edit in (diff_edits(original, staged) or {}).items() if _selected_owner(state, owner)}
     updated = apply_edits(original, list(edits.values()))
     # Idempotency is checked before grading: grading may revert a docstring
     # to its original, which a plain re-run would then fix again.

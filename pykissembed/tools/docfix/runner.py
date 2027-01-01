@@ -184,9 +184,7 @@ def run(paths: list[Path], options: Options) -> list[FileResult]:
         try:
             results.append(process_file(path, key, options, ruff))
         except _FILE_ERRORS as exc:
-            results.append(
-                FileResult(key, "", "", error=f"internal error: {type(exc).__name__}: {exc}")
-            )
+            results.append(FileResult(key, "", "", error=f"internal error: {type(exc).__name__}: {exc}"))
     return results
 
 
@@ -213,9 +211,7 @@ def format_report(results: list[FileResult], *, show_diff: bool, write: bool) ->
         for item in result.findings:
             finding = item.finding
             counts[f"{finding.code} {finding.action}"] += 1
-            lines.append(
-                f"{result.key}:{item.line} {item.symbol} {finding.code} {finding.message} [{finding.action}]"
-            )
+            lines.append(f"{result.key}:{item.line} {item.symbol} {finding.code} {finding.message} [{finding.action}]")
         if result.error:
             lines.append(f"{result.key}: error: {result.error}")
         if show_diff and result.updated != result.original and not result.error:
@@ -327,15 +323,11 @@ def main(request: Request) -> tuple[str, int]:
         if request.draft and api_key is not None:
             options.drafter = OpenRouterDrafter(api_key, conn, request.model, request.max_calls)
         if request.grade:
-            options.grader = JevGrader(
-                api_key, conn, gate_baseline(config), request.grade_tolerance
-            )
+            options.grader = JevGrader(api_key, conn, gate_baseline(config), request.grade_tolerance)
         results = run(paths, options)
     report = header + format_report(results, show_diff=request.diff, write=request.write)
     # In --check mode only unapplied deterministic fixes fail the run; prose
     # and reports are advisory because no tool can resolve them unaided.
-    pending = (
-        any(f.finding.action == "fix" for r in results for f in r.findings) and not request.write
-    )
+    pending = any(f.finding.action == "fix" for r in results for f in r.findings) and not request.write
     failed = any(r.error for r in results)
     return report, 1 if failed or (request.check and pending) else 0

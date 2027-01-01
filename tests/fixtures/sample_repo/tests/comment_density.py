@@ -87,12 +87,7 @@ def _code_body_lines(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
     total = (node.end_lineno or node.lineno) - node.lineno + 1
     code_lines = total - 1
     body = node.body
-    if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
         ds = body[0]
         code_lines -= (ds.end_lineno or ds.lineno) - ds.lineno + 1
     return max(code_lines, 0)
@@ -134,9 +129,7 @@ def _read_per_file_bounds(data: Mapping[str, object]) -> dict[str, dict[str, flo
         bounds[path_key] = {
             bound: float(number)
             for bound, number in entry.items()
-            if isinstance(bound, str)
-            and isinstance(number, (int, float))
-            and not isinstance(number, bool)
+            if isinstance(bound, str) and isinstance(number, (int, float)) and not isinstance(number, bool)
         }
     return bounds
 
@@ -197,8 +190,7 @@ class TestCommentDensity:
             pytest.skip("Updated comment density baselines")
         if violations:
             pytest.fail(
-                f"Comment density violations (min {min_density}%, max {max_density}%):\n"
-                + "\n".join(violations),
+                f"Comment density violations (min {min_density}%, max {max_density}%):\n" + "\n".join(violations),
             )
 
     @staticmethod

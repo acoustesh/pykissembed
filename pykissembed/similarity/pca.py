@@ -75,9 +75,7 @@ class _CupyArray(Protocol):
 class _CupyLinalg(Protocol):
     """The single ``cupy.linalg`` function this module calls."""
 
-    def svd(
-        self, a: _CupyArray, *, full_matrices: bool
-    ) -> tuple[_CupyArray, _CupyArray, _CupyArray]:
+    def svd(self, a: _CupyArray, *, full_matrices: bool) -> tuple[_CupyArray, _CupyArray, _CupyArray]:
         """Compute the singular value decomposition of *a*.
 
         Parameters
@@ -367,7 +365,7 @@ def _load_gpu_backend() -> _CupyModule | None:
         # driver or library fails here rather than in the middle of a fit.
         _ = cp.linalg.svd(cp.asarray([[1.0]], dtype=cp.float32), full_matrices=False)
     # CuPy reports a missing device, driver or CUDA library as RuntimeError.
-    except (ImportError, RuntimeError):
+    except ImportError, RuntimeError:
         return None
     return cp
 
@@ -398,9 +396,7 @@ class _CupyPCA:
         # inputs; use a covariance eigh there if GPU memory becomes the limit.
         _, singular, vh = cp.linalg.svd(cp.asarray(x - self.mean_), full_matrices=False)
         self._components_t: _CupyArray = vh.transpose()
-        variance: npt.NDArray[np.floating] = np.square(
-            _to_numpy_from_cupy(singular, name="singular values")
-        )
+        variance: npt.NDArray[np.floating] = np.square(_to_numpy_from_cupy(singular, name="singular values"))
         self.explained_variance_ratio_: npt.NDArray[np.floating] = variance / variance.sum()
 
     def transform(self, x: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
@@ -454,9 +450,7 @@ class _GramPCA:
         kept = variance > cutoff
         scale = np.zeros_like(variance)
         scale[kept] = 1.0 / np.sqrt(variance[kept])
-        self._components_t: npt.NDArray[np.float32] = np.linalg.matmul(
-            centered.T, vectors[:, ::-1] * scale
-        ).astype(np.float32)
+        self._components_t: npt.NDArray[np.float32] = np.linalg.matmul(centered.T, vectors[:, ::-1] * scale).astype(np.float32)
         self.explained_variance_ratio_: npt.NDArray[np.float64] = variance / variance.sum()
 
     def transform(self, x: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
@@ -602,11 +596,14 @@ def transform_embeddings_with_pca(
     """
     if not is_gpu and platform.system() != "Darwin":
         warnings.warn(
-            "\n" + "=" * 60 + "\n"
+            "\n"
+            + "=" * 60
+            + "\n"
             + "⚠️  WARNING: Using CPU for PCA transform!\n"
             + "    GPU (CuPy) is strongly recommended for performance.\n"
             + "    CuPy is missing or found no usable CUDA device.\n"
-            + '    Install: uv add "pykissembed[gpu]"\n' + "=" * 60,
+            + '    Install: uv add "pykissembed[gpu]"\n'
+            + "=" * 60,
             stacklevel=2,
         )
 

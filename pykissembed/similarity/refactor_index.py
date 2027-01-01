@@ -193,11 +193,7 @@ def compute_similarity_matrix(functions: list[FunctionInfo]) -> Float32Array:
             # similarity to every pair instead of shifting later indices.
             embeddings.append([0.0] * dim)
 
-    emb_matrix = (
-        np.array(embeddings, dtype=np.float32)
-        if embeddings
-        else np.zeros((0, dim), dtype=np.float32)
-    )
+    emb_matrix = np.array(embeddings, dtype=np.float32) if embeddings else np.zeros((0, dim), dtype=np.float32)
 
     # Normalize rows
     norms = np.linalg.norm(emb_matrix, axis=1, keepdims=True).astype(np.float32)
@@ -377,9 +373,7 @@ def get_refactor_priority_message(
     str | None
         Formatted message string, or ``None`` if no functions exceed the threshold.
     """
-    if len(functions) < _MIN_FUNCTIONS_FOR_REFACTOR_INDEX or not any(
-        f.embedding is not None for f in functions
-    ):
+    if len(functions) < _MIN_FUNCTIONS_FOR_REFACTOR_INDEX or not any(f.embedding is not None for f in functions):
         return None
 
     similarity_matrix: Float32Array = compute_similarity_matrix(functions)
@@ -406,9 +400,7 @@ def get_refactor_priority_message(
         similarity_indices,
     )
 
-    above_threshold: list[
-        tuple[np.float64, FunctionInfo, np.float64, np.float32, np.float32, np.float64]
-    ] = [
+    above_threshold: list[tuple[np.float64, FunctionInfo, np.float64, np.float32, np.float32, np.float64]] = [
         (
             refactor_indices[i],
             functions[i],
@@ -496,7 +488,7 @@ def get_refactor_priority_message_for_complexity() -> str:
             threshold=threshold,
             top_n=top_n,
         )
-    except (ImportError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+    except ImportError, KeyError, OSError, RuntimeError, TypeError, ValueError:
         # Boundary failures here must not mask the underlying complexity failure.
         return ""
     else:

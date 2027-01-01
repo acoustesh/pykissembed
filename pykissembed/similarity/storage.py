@@ -618,9 +618,7 @@ class EmbeddingRegistry:
         tuple[ProviderEntry, ...]
             The single-vector cosine providers, excluding combined and standalone entries.
         """
-        return tuple(
-            p for p in self._providers if p.cache_key != self._combined_key and not p.standalone
-        )
+        return tuple(p for p in self._providers if p.cache_key != self._combined_key and not p.standalone)
 
     @property
     def standalone_providers(self) -> tuple[ProviderEntry, ...]:
@@ -804,18 +802,12 @@ class EmbeddingRegistry:
         valid_text, _, text_to_ast = get_valid_hashes(baselines)
 
         text_caches: dict[str, dict[str, list[float]]] = {
-            p.name: _get_cache(baselines, p.cache_key)
-            for p in self.base_providers
-            if p.hash_type == HashType.TEXT
+            p.name: _get_cache(baselines, p.cache_key) for p in self.base_providers if p.hash_type == HashType.TEXT
         }
         ast_caches: dict[str, dict[str, list[float]]] = {
-            p.name: _get_cache(baselines, p.cache_key)
-            for p in self.base_providers
-            if p.hash_type == HashType.AST
+            p.name: _get_cache(baselines, p.cache_key) for p in self.base_providers if p.hash_type == HashType.AST
         }
-        jina_caches: dict[str, dict[str, list[float]]] = {
-            key: _get_cache(baselines, key) for key in self.standalone_dependencies
-        }
+        jina_caches: dict[str, dict[str, list[float]]] = {key: _get_cache(baselines, key) for key in self.standalone_dependencies}
 
         combined_cache: dict[str, list[float]] = {}
         for text_hash in valid_text:
@@ -1020,12 +1012,7 @@ def get_valid_hashes(baselines: dict[str, object]) -> tuple[set[str], set[str], 
             if isinstance(text_hash_obj, str) and text_hash_obj:
                 text_hash = text_hash_obj
                 valid_text_hashes.add(text_hash)
-            if (
-                isinstance(ast_hash_obj, str)
-                and ast_hash_obj
-                and isinstance(text_hash_obj, str)
-                and text_hash_obj
-            ):
+            if isinstance(ast_hash_obj, str) and ast_hash_obj and isinstance(text_hash_obj, str) and text_hash_obj:
                 text_to_ast_map[text_hash_obj] = ast_hash_obj
         elif isinstance(entry, str):
             # Legacy format: entry is just the hash string (AST only)
@@ -1228,11 +1215,7 @@ def _save_baselines_unlocked(baselines: dict[str, object]) -> None:
             context="function_hashes",
         ),
     )
-    main_baselines = {
-        key: value
-        for key, value in baselines.items()
-        if key not in REGISTRY.files and key != "function_hashes"
-    }
+    main_baselines = {key: value for key, value in baselines.items() if key not in REGISTRY.files and key != "function_hashes"}
 
     # Save main baselines
     _atomic_json_write(main_baselines, baselines_path, prefix="baselines_")

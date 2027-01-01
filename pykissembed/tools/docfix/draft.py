@@ -255,7 +255,7 @@ class OpenRouterDrafter:
         # requests is an optional dependency; without it drafting is a no-op.
         try:
             post, timeout_error, _ = requests_api()
-        except (ImportError, TypeError):
+        except ImportError, TypeError:
             return None
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         for attempt in range(len(RETRY_DELAYS) + 1):
@@ -353,9 +353,7 @@ def gate_baseline(config: PyqtestConfig) -> Mapping[str, object]:
     return load_envelope(config.baseline_path / BASELINE_FILENAME, kind="jev_docstring_audit").data
 
 
-def failing_targets(
-    paths: list[Path], config: PyqtestConfig, conn: sqlite3.Connection
-) -> tuple[frozenset[tuple[str, int]], int]:
+def failing_targets(paths: list[Path], config: PyqtestConfig, conn: sqlite3.Connection) -> tuple[frozenset[tuple[str, int]], int]:
     """Return the symbols the docstring gate currently fails, from cache only.
 
     Parameters

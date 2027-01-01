@@ -261,11 +261,7 @@ def jev_review_cached_only(request: pytest.FixtureRequest, *, cached_only: bool)
         msg = "jev_review_cached_only must be requested by a test item"
         raise TypeError(msg)
     markers = {marker.name for marker in node.iter_markers()}
-    return (
-        cached_only
-        or get_config().cached_only
-        or _excludes_jev(str(request.config.getoption("markexpr")), markers)
-    )
+    return cached_only or get_config().cached_only or _excludes_jev(str(request.config.getoption("markexpr")), markers)
 
 
 @pytest.fixture(scope="session")
@@ -707,13 +703,9 @@ def _is_installed_check_path(path: str, checks_dir: Path) -> bool:
         return False
     try:
         resolved = Path(path).resolve()
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return False
-    return (
-        resolved.is_file()
-        and resolved.parent == checks_dir.resolve()
-        and resolved.stem in _CHECK_STEMS
-    )
+    return resolved.is_file() and resolved.parent == checks_dir.resolve() and resolved.stem in _CHECK_STEMS
 
 
 def _checks_dir() -> Path | None:

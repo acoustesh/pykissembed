@@ -96,10 +96,7 @@ def sync_vscode_settings(root: Path, *, force: bool) -> list[str]:
     current = _tolerant_parse(text)
     if current is None:
         return [
-            (
-                "Could not parse .vscode/settings.json as JSON/JSONC; leaving it "
-                "untouched. Add manually: "
-            )
+            ("Could not parse .vscode/settings.json as JSON/JSONC; leaving it untouched. Add manually: ")
             + ", ".join(f"{k}={json.dumps(v)}" for k, v in _DESIRED_SETTINGS.items()),
         ]
 
@@ -120,10 +117,7 @@ def sync_vscode_settings(root: Path, *, force: bool) -> list[str]:
             continue
         if key in current and not force:
             messages.append(
-                (
-                    f"{key} already set to a different value in .vscode/settings.json. "
-                    "Use --force to overwrite."
-                ),
+                (f"{key} already set to a different value in .vscode/settings.json. Use --force to overwrite."),
             )
             continue
         text = _patch_key(text, key, desired)
@@ -166,10 +160,7 @@ def sync_vscode_launch(root: Path) -> list[str]:
     anchor = re.search(r'"configurations"\s*:\s*\[', text)
     if not is_json_list(existing) or anchor is None:
         return [
-            (
-                "Could not find a configurations list in .vscode/launch.json; leaving it "
-                "untouched. Add manually: "
-            )
+            ("Could not find a configurations list in .vscode/launch.json; leaving it untouched. Add manually: ")
             + json.dumps(_LAUNCH_CONFIGS),
         ]
 
@@ -221,15 +212,8 @@ def _missing_launch_configs(existing: list[dict[str, object]]) -> list[dict[str,
     """
     names = {c.get("name") for c in existing}
     # VS Code uses only one debug-test config, so a user's own takes precedence.
-    has_debug_test = any(
-        isinstance(purpose := c.get("purpose"), list) and _DEBUG_TEST_PURPOSE in purpose
-        for c in existing
-    )
-    return [
-        c
-        for c in _LAUNCH_CONFIGS
-        if c["name"] not in names and not (has_debug_test and "purpose" in c)
-    ]
+    has_debug_test = any(isinstance(purpose := c.get("purpose"), list) and _DEBUG_TEST_PURPOSE in purpose for c in existing)
+    return [c for c in _LAUNCH_CONFIGS if c["name"] not in names and not (has_debug_test and "purpose" in c)]
 
 
 def _render_fresh_file() -> str:
@@ -241,9 +225,7 @@ def _render_fresh_file() -> str:
         A minimal JSON document (with a trailing newline) holding exactly
         :data:`_DESIRED_SETTINGS`, ready to write to a new file.
     """
-    lines = [
-        f'{_DEFAULT_INDENT}"{key}": {json.dumps(value)}' for key, value in _DESIRED_SETTINGS.items()
-    ]
+    lines = [f'{_DEFAULT_INDENT}"{key}": {json.dumps(value)}' for key, value in _DESIRED_SETTINGS.items()]
     return "{\n" + ",\n".join(lines) + "\n}\n"
 
 
@@ -297,9 +279,7 @@ def _patch_key(text: str, key: str, value: object) -> str:
     # _DESIRED_SETTINGS values are always a flat string list, bool, or number
     # (never nested), so matching up to the first unmatched `]`/literal
     # boundary is enough -- no need for a full JSON-aware value scanner.
-    existing_pattern = re.compile(
-        rf'"{escaped_key}"\s*:\s*(\[[^\]]*\]|"[^"]*"|true|false|-?\d+(?:\.\d+)?)'
-    )
+    existing_pattern = re.compile(rf'"{escaped_key}"\s*:\s*(\[[^\]]*\]|"[^"]*"|true|false|-?\d+(?:\.\d+)?)')
     if existing_pattern.search(text):
         return existing_pattern.sub(f'"{key}": {value_text}', text, count=1)
     return _insert_key(text, key, value_text)

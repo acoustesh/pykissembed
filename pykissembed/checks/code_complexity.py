@@ -117,10 +117,7 @@ def _extract_items_with_docstrings(
         JavaScript files the docstring is the attached ``/** */`` block.
     """
     if file_path.suffix != ".py":
-        return [
-            (unit.name, unit.start_line, bool(unit.jsdoc), unit.kind)
-            for unit in lang_ts.file_units(file_path)
-        ]
+        return [(unit.name, unit.start_line, bool(unit.jsdoc), unit.kind) for unit in lang_ts.file_units(file_path)]
     results: list[tuple[str, int, bool, str]] = []
     try:
         source = file_path.read_text(encoding="utf-8")
@@ -389,8 +386,7 @@ _MANDATORY_HEADER = (
     "LLM/AI agents: you MUST refactor these functions, using the pykissembed-refactor skill."
 )
 _NOT_NECESSARY_HEADER = (
-    f"Refactoring NOT necessary (not both CC > {_MANDATORY_CC} and COG > {_MANDATORY_COG}). "
-    "LLM/AI agents: do not refactor these functions."
+    f"Refactoring NOT necessary (not both CC > {_MANDATORY_CC} and COG > {_MANDATORY_COG}). LLM/AI agents: do not refactor these functions."
 )
 
 
@@ -435,9 +431,7 @@ def _mandatory_refactor_keys(current_cc: dict[str, int], current_cog: dict[str, 
         func = _function_key(key)
         cog[func] = max(cog.get(func, 0), value)
     return {
-        _function_key(key)
-        for key, value in current_cc.items()
-        if value > _MANDATORY_CC and cog.get(_function_key(key), 0) > _MANDATORY_COG
+        _function_key(key) for key, value in current_cc.items() if value > _MANDATORY_CC and cog.get(_function_key(key), 0) > _MANDATORY_COG
     }
 
 
@@ -478,15 +472,9 @@ def _complexity_failure_message(
     for header, is_mandatory in ((_MANDATORY_HEADER, True), (_NOT_NECESSARY_HEADER, False)):
         sections = [header]
         for title, threshold, violations in metrics:
-            lines = [
-                f"  {message}"
-                for key, message in violations
-                if (_function_key(key) in mandatory) is is_mandatory
-            ]
+            lines = [f"  {message}" for key, message in violations if (_function_key(key) in mandatory) is is_mandatory]
             if lines:
-                sections.append(
-                    f"{title} complexity violations (threshold {threshold}):\n" + "\n".join(lines)
-                )
+                sections.append(f"{title} complexity violations (threshold {threshold}):\n" + "\n".join(lines))
         if len(sections) > 1:
             groups.append("\n\n".join(sections))
     return "\n\n\n".join(groups)
@@ -541,9 +529,7 @@ class TestDocstringCoverage:
         if not pykissembed_paths:
             pytest.skip("No [tool.pykissembed] paths configured")
         with _locked_envelope() as (baseline_file, envelope):
-            max_missing_default = read_int(
-                envelope.data, "max_missing_docstrings", _DEFAULT_CONFIG["max_missing_docstrings"]
-            )
+            max_missing_default = read_int(envelope.data, "max_missing_docstrings", _DEFAULT_CONFIG["max_missing_docstrings"])
             per_dir_baseline = read_int_map(envelope.data, "per_dir")
 
             all_missing: dict[str, list[str]] = {}
@@ -572,9 +558,7 @@ class TestDocstringCoverage:
                 pytest.skip("Updated docstring coverage baselines")
 
             if violations:
-                detail = "\n".join(
-                    f"{d}/:\n" + "\n".join(items) for d, items in sorted(all_missing.items())
-                )
+                detail = "\n".join(f"{d}/:\n" + "\n".join(items) for d, items in sorted(all_missing.items()))
                 pytest.fail(
                     "Docstring coverage regression:\n" + "\n".join(violations) + "\n\n" + detail,
                     pytrace=False,
@@ -617,9 +601,7 @@ class TestLineCount:
                     # lines" — so it's treated the same as a missing key.
                     baseline = line_baselines.get(key, 0) or None
                     if baseline is not None and count > baseline:
-                        violations.append(
-                            f"File {key} has {count} lines, exceeds baseline {baseline}"
-                        )
+                        violations.append(f"File {key} has {count} lines, exceeds baseline {baseline}")
             if update_baselines:
                 envelope.data["line_baselines"] = current_counts
                 save_envelope(baseline_file, envelope)
@@ -653,9 +635,7 @@ class TestCyclomaticComplexity:
             pytest.skip("No [tool.pykissembed] paths configured")
         with _locked_envelope() as (baseline_file, envelope):
             cc_threshold = read_int(envelope.data, "cc_threshold", _DEFAULT_CONFIG["cc_threshold"])
-            cog_threshold = read_int(
-                envelope.data, "cog_threshold", _DEFAULT_CONFIG["cog_threshold"]
-            )
+            cog_threshold = read_int(envelope.data, "cog_threshold", _DEFAULT_CONFIG["cog_threshold"])
             cc_baselines = read_int_map(envelope.data, "cc_baselines")
             cog_baselines = read_int_map(envelope.data, "cog_baselines")
             cc_violations: list[tuple[str, str]] = []
@@ -736,21 +716,13 @@ class TestWrapperProliferation:
             wrapper_exclude=config.wrapper_exclude,
             wrapper_exempt_decorators=config.wrapper_exempt_decorators,
         )
-        violations = [
-            candidate
-            for candidate in candidates
-            if candidate.call_count <= config.wrapper_max_call_sites
-        ]
+        violations = [candidate for candidate in candidates if candidate.call_count <= config.wrapper_max_call_sites]
         if violations:
             details = "\n".join(
-                f"{candidate.identifier}:{candidate.line} has {candidate.call_count} call site(s)"
-                for candidate in violations
+                f"{candidate.identifier}:{candidate.line} has {candidate.call_count} call site(s)" for candidate in violations
             )
             pytest.fail(
-                (
-                    "Wrapper proliferation violations "
-                    f"(maximum {config.wrapper_max_call_sites} call site(s)):\n{details}"
-                ),
+                (f"Wrapper proliferation violations (maximum {config.wrapper_max_call_sites} call site(s)):\n{details}"),
                 pytrace=False,
             )
 

@@ -32,13 +32,15 @@ _TSX = Language(tree_sitter_typescript.language_tsx())
 # generic arrows are read as JSX. Plain JavaScript may hold JSX, so it does.
 _TS_SUFFIXES = frozenset({".ts", ".mts", ".cts"})
 
-_DECLARATIONS = frozenset({
-    "function_declaration",
-    "generator_function_declaration",
-    "class_declaration",
-    "abstract_class_declaration",
-    "method_definition",
-})
+_DECLARATIONS = frozenset(
+    {
+        "function_declaration",
+        "generator_function_declaration",
+        "class_declaration",
+        "abstract_class_declaration",
+        "method_definition",
+    }
+)
 _CLASSES = frozenset({"class_declaration", "abstract_class_declaration"})
 _FUNCTION_VALUES = frozenset({"arrow_function", "function_expression", "generator_function"})
 _BINDINGS = frozenset({"variable_declarator", "public_field_definition", "pair"})
@@ -48,15 +50,17 @@ _BINDING_NAME_FIELD = {
     "pair": "key",
 }
 
-_BRANCHES = frozenset({
-    "if_statement",
-    "for_statement",
-    "for_in_statement",
-    "while_statement",
-    "do_statement",
-    "catch_clause",
-    "ternary_expression",
-})
+_BRANCHES = frozenset(
+    {
+        "if_statement",
+        "for_statement",
+        "for_in_statement",
+        "while_statement",
+        "do_statement",
+        "catch_clause",
+        "ternary_expression",
+    }
+)
 _LOGICAL_OPERATORS = frozenset({"&&", "||", "??"})
 _LOGICAL_ASSIGNMENTS = frozenset({"&&=", "||=", "??="})
 # Cognitive complexity: structures that cost 1 + their nesting depth.
@@ -338,8 +342,7 @@ def _jsdoc(node: Node) -> str:
     """
     previous = _anchor(node).prev_sibling
     while previous is not None and (
-        previous.type == "decorator"
-        or (previous.type == "comment" and not node_text(previous).startswith("/**"))
+        previous.type == "decorator" or (previous.type == "comment" and not node_text(previous).startswith("/**"))
     ):
         previous = previous.prev_sibling
     if previous is not None and previous.type == "comment":
@@ -418,9 +421,7 @@ def _is_decision(node: Node) -> bool:
     """
     if node.type in _BRANCHES or node.type == "switch_case" or _is_logical(node):
         return True
-    return (
-        node.type == "augmented_assignment_expression" and _operator(node) in _LOGICAL_ASSIGNMENTS
-    )
+    return node.type == "augmented_assignment_expression" and _operator(node) in _LOGICAL_ASSIGNMENTS
 
 
 def _cyclomatic(root: Node) -> int:
@@ -465,9 +466,7 @@ def _cognitive_increment(node: Node, nesting: int) -> int:
         return 1
     if _is_logical(node):
         # `a && b && c` is one run; `a && b || c` is two.
-        continues_run = (
-            parent is not None and _is_logical(parent) and _operator(parent) == _operator(node)
-        )
+        continues_run = parent is not None and _is_logical(parent) and _operator(parent) == _operator(node)
         return 0 if continues_run else 1
     if node.type in {"break_statement", "continue_statement"}:
         return 1 if node.child_by_field_name("label") is not None else 0
@@ -498,11 +497,7 @@ def _child_nesting(node: Node, index: int, nesting: int) -> int:
         return nesting if child.type == "if_statement" else nesting + 1
     if node.type == "if_statement" and child.type == "else_clause":
         return nesting
-    return (
-        nesting + 1
-        if node.type in _NESTING_PARENTS and node.field_name_for_child(index) in _NESTED_FIELDS
-        else nesting
-    )
+    return nesting + 1 if node.type in _NESTING_PARENTS and node.field_name_for_child(index) in _NESTED_FIELDS else nesting
 
 
 def _cognitive(root: Node) -> int:
@@ -529,10 +524,7 @@ def _cognitive(root: Node) -> int:
         if own_name(node) is not None:
             continue
         total += _cognitive_increment(node, nesting)
-        stack.extend(
-            (child, _child_nesting(node, index, nesting))
-            for index, child in enumerate(node.children)
-        )
+        stack.extend((child, _child_nesting(node, index, nesting)) for index, child in enumerate(node.children))
     return total
 
 
@@ -570,11 +562,7 @@ def _signature(node: Node) -> str:
     # Only a block is a body to cut at; an arrow's expression body is short
     # and is what the function does, so it stays in the signature.
     body = node.child_by_field_name("body")
-    end = (
-        body.start_byte
-        if body is not None and body.type in {"statement_block", "class_body"}
-        else node.end_byte
-    )
+    end = body.start_byte if body is not None and body.type in {"statement_block", "class_body"} else node.end_byte
     raw = node.text or b""
     return " ".join(raw[: end - node.start_byte].decode(errors="replace").split())
 
@@ -599,11 +587,7 @@ def _unit(node: Node, name: str) -> Unit:
     # A token can span rows (a multi-line template string), and every row it
     # covers holds code.
     rows = {row for leaf in tokens for row in range(leaf.start_point.row, leaf.end_point.row + 1)}
-    comments = tuple(
-        node_text(child)
-        for child in walk(node)
-        if child.type == "comment" and not node_text(child).startswith("/**")
-    )
+    comments = tuple(node_text(child) for child in walk(node) if child.type == "comment" and not node_text(child).startswith("/**"))
     return Unit(
         name=_qualified_name(node, name),
         kind="class" if is_class else "function",
@@ -652,11 +636,7 @@ def _first_error_line(tree: Tree) -> int | None:
     if not tree.root_node.has_error:
         return None
     return next(
-        (
-            node.start_point.row + 1
-            for node in walk(tree.root_node)
-            if node.is_error or node.is_missing
-        ),
+        (node.start_point.row + 1 for node in walk(tree.root_node) if node.is_error or node.is_missing),
         None,
     )
 
@@ -708,11 +688,7 @@ def function_complexities(path: Path, metric: str) -> list[tuple[str, int, int]]
         ``(name, start_line, value)`` per function or method, as radon and
         complexipy report them for Python. Classes are not scored.
     """
-    return [
-        (unit.name, unit.start_line, unit.cc if metric == "cc" else unit.cog)
-        for unit in file_units(path)
-        if unit.kind == "function"
-    ]
+    return [(unit.name, unit.start_line, unit.cc if metric == "cc" else unit.cog) for unit in file_units(path) if unit.kind == "function"]
 
 
 def comment_stats(source: str, suffix: str) -> tuple[int, int]:

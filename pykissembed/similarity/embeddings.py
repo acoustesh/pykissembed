@@ -564,11 +564,7 @@ def _parse_bearer_response(payload: object) -> list[list[float]]:
             raise EmbeddingResponseError(msg)
         components: list[float] = []
         for component in raw_embedding:
-            if (
-                isinstance(component, bool)
-                or not isinstance(component, (int, float))
-                or not _math.isfinite(component)
-            ):
+            if isinstance(component, bool) or not isinstance(component, (int, float)) or not _math.isfinite(component):
                 msg = f"embedding API returned a non-numeric vector at index {item_index}"
                 raise ValueError(msg)
             components.append(float(component))
@@ -605,11 +601,7 @@ def _parse_voyage_embedding_item(
         raise ValueError(msg)
 
     raw_index = value.get("index")
-    if (
-        isinstance(raw_index, bool)
-        or not isinstance(raw_index, int)
-        or not 0 <= raw_index < expected_count
-    ):
+    if isinstance(raw_index, bool) or not isinstance(raw_index, int) or not 0 <= raw_index < expected_count:
         msg = f"Voyage API returned an invalid embedding index: {raw_index!r}"
         raise ValueError(msg)
 
@@ -622,11 +614,7 @@ def _parse_voyage_embedding_item(
     # cannot carry that narrowing into a later comprehension.
     components: list[float] = []
     for component in raw_embedding:
-        if (
-            isinstance(component, bool)
-            or not isinstance(component, (int, float))
-            or not _math.isfinite(component)
-        ):
+        if isinstance(component, bool) or not isinstance(component, (int, float)) or not _math.isfinite(component):
             msg = f"Voyage API returned a non-numeric embedding for index {raw_index}"
             raise ValueError(msg)
         components.append(float(component))
@@ -871,17 +859,12 @@ def _build_provider_caller(
             # Resolve through the client on every call: the closure must keep
             # the client alive, since genai.Client.__del__ closes the HTTP
             # transport its ``models`` object shares.
-            embed_content = _require_callable(
-                getattr(gemini_client, "models", None), "embed_content"
-            )
+            embed_content = _require_callable(getattr(gemini_client, "models", None), "embed_content")
             result = embed_content(
                 model=model,
                 # gemini-embedding-2 folds a bare list of strings into ONE
                 # embedding; one Content per text yields one vector per text.
-                contents=[
-                    content_type(parts=[part_type(text=GEMINI_TASK_PREFIX + text)])
-                    for text in truncated
-                ],
+                contents=[content_type(parts=[part_type(text=GEMINI_TASK_PREFIX + text)]) for text in truncated],
                 config=embed_content_config(output_dimensionality=3072),
             )
             embeddings: object = getattr(result, "embeddings", None)
@@ -930,9 +913,7 @@ def _build_provider_caller(
         )
 
     if provider == "jina":
-        return _build_bearer_caller(
-            "JINA_API_KEY", JINA_API_URL, _partial(_jina_payload, model, task), timeout
-        )
+        return _build_bearer_caller("JINA_API_KEY", JINA_API_URL, _partial(_jina_payload, model, task), timeout)
 
     if provider == "voyage":
         return _build_voyage_caller(model, timeout)
@@ -1203,9 +1184,7 @@ def _is_embedding_cache(value: object) -> TypeGuard[dict[str, list[float]]]:
         ``True`` if *value* is a ``dict`` with all string keys mapping to
         ``list[float]`` embedding vectors.
     """
-    return is_str_object_dict(value) and all(
-        _is_float_embedding(embedding) for embedding in value.values()
-    )
+    return is_str_object_dict(value) and all(_is_float_embedding(embedding) for embedding in value.values())
 
 
 is_embedding_cache = _is_embedding_cache

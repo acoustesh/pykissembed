@@ -66,11 +66,7 @@ def _typescript_files(paths: list[Path], *, include_tests: bool) -> dict[Path, l
     # Kept per path: the lint gate looks up the tsconfig that governs each one.
     grouped: dict[Path, list[Path]] = {}
     for base in paths:
-        files = [
-            path
-            for path in iter_source_files(base, _TS_SUFFIXES)
-            if include_tests or not is_test_path(path, base)
-        ]
+        files = [path for path in iter_source_files(base, _TS_SUFFIXES) if include_tests or not is_test_path(path, base)]
         if files:
             grouped[base] = files
     return grouped
@@ -212,9 +208,7 @@ def _lint_findings(grouped: dict[Path, list[Path]], config: PyqtestConfig) -> li
     # sorted(set()): sibling paths under one tsconfig are checked once.
     projects = sorted({typescript_project(base, config.root) for base in grouped})
     findings = [finding for tsconfig in projects for finding in run_tsc(tsconfig, root=config.root)]
-    findings.extend(
-        run_eslint("lint", _unique(grouped), root=config.root, rules=config.eslint_rules)
-    )
+    findings.extend(run_eslint("lint", _unique(grouped), root=config.root, rules=config.eslint_rules))
     return findings
 
 

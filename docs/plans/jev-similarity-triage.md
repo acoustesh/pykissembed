@@ -79,16 +79,22 @@ Question:
 @pytest.mark.parametrize(
     ("matrix", "expected"),
     [
-        ([[1, .95, .1], [.95, 1, .1], [.1, .1, 1]], [("a", "b")]),       # pair
-        ([[1, .85, .85], [.85, 1, .1], [.85, .1, 1]], [("a", "b"), ("a", "c")]),  # neighbors
-        ([[1, .85, .1], [.85, 1, .1], [.1, .1, 1]], []),                 # one neighbor only
+        ([[1, 0.95, 0.1], [0.95, 1, 0.1], [0.1, 0.1, 1]], [("a", "b")]),  # pair
+        ([[1, 0.85, 0.85], [0.85, 1, 0.1], [0.85, 0.1, 1]], [("a", "b"), ("a", "c")]),  # neighbors
+        ([[1, 0.85, 0.1], [0.85, 1, 0.1], [0.1, 0.1, 1]], []),  # one neighbor only
     ],
 )
 def test_find_matrix_violations_records_flagged_edges(matrix, expected):
     flagged: list[FlaggedEdge] = []
     similarity_checks._find_matrix_violations(
-        make_functions("a", "b", "c"), np.array(matrix, dtype=np.float32),
-        0.9, 0.8, None, None, 0, flagged,
+        make_functions("a", "b", "c"),
+        np.array(matrix, dtype=np.float32),
+        0.9,
+        0.8,
+        None,
+        None,
+        0,
+        flagged,
     )
     assert [(a.name, b.name) for a, b, _ in flagged] == expected
 ```

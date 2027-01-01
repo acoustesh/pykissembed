@@ -11,10 +11,7 @@ import pytest
 
 from pykissembed.checks import docstring_format
 
-_VIOLATION = (
-    '[{"filename": "pkg/m.py", "location": {"row": 1, "column": 1}, '
-    '"code": "D100", "message": "Missing docstring"}]'
-)
+_VIOLATION = '[{"filename": "pkg/m.py", "location": {"row": 1, "column": 1}, "code": "D100", "message": "Missing docstring"}]'
 _PREVIEW_ERROR = "Selecting rules by name requires preview mode"
 
 
@@ -55,9 +52,7 @@ def _fake_run(calls: list[list[str]], replies: list[subprocess.CompletedProcess[
     return run
 
 
-def _patch(
-    monkeypatch: pytest.MonkeyPatch, replies: list[subprocess.CompletedProcess[str]]
-) -> list[list[str]]:
+def _patch(monkeypatch: pytest.MonkeyPatch, replies: list[subprocess.CompletedProcess[str]]) -> list[list[str]]:
     """Route the gate's ruff calls to scripted *replies*.
 
     Parameters
@@ -120,9 +115,7 @@ def test_a_ruff_usage_error_fails_loudly(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.skipif(shutil.which("ruff") is None, reason="needs the ruff executable")
-def test_select_d_overrides_the_project_ignore_but_not_the_convention(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_select_d_overrides_the_project_ignore_but_not_the_convention(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """``--select=D`` counts ignored D rules; the pydocstyle convention still filters.
 
     The project ignores D100 and D401, yet the gate reports both, because a
@@ -141,9 +134,7 @@ def test_select_d_overrides_the_project_ignore_but_not_the_convention(
             """
         )
     )
-    _ = (tmp_path / "m.py").write_text(
-        'def f():\n    """Returns one.\n\n    More.\n    """\n    return 1\n'
-    )
+    _ = (tmp_path / "m.py").write_text('def f():\n    """Returns one.\n\n    More.\n    """\n    return 1\n')
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(docstring_format, "include_notebooks", lambda: False)
     violations = docstring_format.run_ruff_docstring_check(tmp_path, root=tmp_path)

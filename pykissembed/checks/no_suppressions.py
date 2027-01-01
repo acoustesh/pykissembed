@@ -39,33 +39,35 @@ if TYPE_CHECKING:
 
     from tree_sitter import Node
 
-_EXCLUDED_DIR_NAMES = frozenset({
-    ".basedpyright",
-    ".eggs",
-    ".env",
-    ".git",
-    ".hg",
-    ".mypy_cache",
-    ".nox",
-    ".pykissembed_cache",
-    ".pyright",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".svn",
-    ".tox",
-    ".venv",
-    "__pycache__",
-    "build",
-    "dist",
-    "env",
-    "node_modules",
-    "site-packages",
-    # Tests are exempt by policy: a suppression in a test is usually pinning
-    # deliberately-broken input, not hiding a real diagnostic.
-    "tests",
-    "__tests__",
-    "venv",
-})
+_EXCLUDED_DIR_NAMES = frozenset(
+    {
+        ".basedpyright",
+        ".eggs",
+        ".env",
+        ".git",
+        ".hg",
+        ".mypy_cache",
+        ".nox",
+        ".pykissembed_cache",
+        ".pyright",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".svn",
+        ".tox",
+        ".venv",
+        "__pycache__",
+        "build",
+        "dist",
+        "env",
+        "node_modules",
+        "site-packages",
+        # Tests are exempt by policy: a suppression in a test is usually pinning
+        # deliberately-broken input, not hiding a real diagnostic.
+        "tests",
+        "__tests__",
+        "venv",
+    }
+)
 _TYPE_IGNORE_PATTERN = re.compile(r"\btype\s*:\s*ignore\b", re.IGNORECASE)
 _NOQA_PATTERN = re.compile(r"\bnoqa\b", re.IGNORECASE)
 _RUFF_IGNORE_PATTERN = re.compile(r"\bruff\s*:\s*ignore\b", re.IGNORECASE)
@@ -122,9 +124,7 @@ def _iter_project_files(root: Path, suffixes: frozenset[str]) -> Iterator[Path]:
         # Pruned in place, so excluded trees such as node_modules are never
         # entered. Only *directory* names are matched: a module named
         # `tests.py` or `build.py` is still scanned.
-        dirnames[:] = [
-            d for d in dirnames if d not in _EXCLUDED_DIR_NAMES and not d.startswith(".")
-        ]
+        dirnames[:] = [d for d in dirnames if d not in _EXCLUDED_DIR_NAMES and not d.startswith(".")]
         found.extend(directory / name for name in filenames if PurePath(name).suffix in suffixes)
     for path in sorted(found):
         if path.suffix != ".py" and (path.name.endswith(".d.ts") or is_test_path(path, root)):
@@ -177,9 +177,7 @@ def _comment_violations(source: str, relative_path: str) -> list[_Violation]:
     return violations
 
 
-def _violation_at(
-    node: ast.expr | ast.alias, kind: str, relative_path: str, source_lines: list[str]
-) -> _Violation:
+def _violation_at(node: ast.expr | ast.alias, kind: str, relative_path: str, source_lines: list[str]) -> _Violation:
     """Record one forbidden syntax node with its location and source line.
 
     Parameters
@@ -256,9 +254,7 @@ def _names_for(tree: ast.Module, target: str, modules: frozenset[str]) -> tuple[
     module_names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            module_names.update(
-                alias.asname or alias.name for alias in node.names if alias.name in modules
-            )
+            module_names.update(alias.asname or alias.name for alias in node.names if alias.name in modules)
         elif isinstance(node, ast.ImportFrom) and node.module in modules:
             direct_names.update(_from_import_names(node, target))
     return direct_names, module_names
@@ -285,12 +281,7 @@ def _refers_to(node: ast.expr, target: str, names: tuple[set[str], set[str]]) ->
     direct_names, module_names = names
     if isinstance(node, ast.Name):
         return node.id in direct_names
-    return (
-        isinstance(node, ast.Attribute)
-        and node.attr == target
-        and isinstance(node.value, ast.Name)
-        and node.value.id in module_names
-    )
+    return isinstance(node, ast.Attribute) and node.attr == target and isinstance(node.value, ast.Name) and node.value.id in module_names
 
 
 def _cast_violations(
@@ -496,11 +487,7 @@ def _any_violations(
     builtin_any = (any_functions | {"any"}, builtin_modules)
 
     found: list[tuple[ast.expr | ast.alias, str]] = []
-    types = [
-        name
-        for annotation in _annotations(tree, aliases)
-        for name in _type_names(annotation, aliases, quoted=True)
-    ]
+    types = [name for annotation in _annotations(tree, aliases) for name in _type_names(annotation, aliases, quoted=True)]
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in _TYPING_MODULES:
             # The import counts too: re-exporting `Any` would hide its uses.
@@ -508,11 +495,7 @@ def _any_violations(
         elif isinstance(node, ast.Subscript):
             # Generic types also appear outside annotations: `Json = dict[str, any]`.
             types.extend(_type_names(node, aliases, quoted=False))
-        elif (
-            isinstance(node, ast.Name | ast.Attribute)
-            and isinstance(node.ctx, ast.Load)
-            and _refers_to(node, "Any", typing_any)
-        ):
+        elif isinstance(node, ast.Name | ast.Attribute) and isinstance(node.ctx, ast.Load) and _refers_to(node, "Any", typing_any):
             found.append((node, "typing.Any"))
     for name in types:
         if _refers_to(name, "Any", typing_any):
@@ -547,11 +530,7 @@ def _erased_cast(node: Node) -> str | None:
     while value.type == "parenthesized_expression" and value.named_children:
         value = value.named_children[0]
     inner = value.named_children
-    if (
-        value.type == "as_expression"
-        and len(inner) == _VALUE_AND_TYPE
-        and lang_ts.node_text(inner[1]) == "unknown"
-    ):
+    if value.type == "as_expression" and len(inner) == _VALUE_AND_TYPE and lang_ts.node_text(inner[1]) == "unknown":
         return "as-unknown-as"
     return None
 
@@ -588,9 +567,7 @@ def _typescript_violations(source: str, suffix: str, relative_path: str) -> list
         line = lines[row]
         # tree-sitter columns count bytes; editors count characters.
         column = len(line.encode()[:byte_column].decode(errors="replace")) + 1
-        violations.extend(
-            _Violation(relative_path, row + 1, column, kind, line.strip()) for kind in kinds
-        )
+        violations.extend(_Violation(relative_path, row + 1, column, kind, line.strip()) for kind in kinds)
     return violations
 
 
@@ -666,10 +643,7 @@ def test_no_suppressions_or_casts() -> None:
     if not violations:
         return
 
-    details = "\n".join(
-        f"  {item.path}:{item.line}:{item.column}: {item.kind}: {item.source}"
-        for item in violations
-    )
+    details = "\n".join(f"  {item.path}:{item.line}:{item.column}: {item.kind}: {item.source}" for item in violations)
     pytest.fail(
         (
             "Suppression/cast gate failed. Remove every static-analysis ignore directive, "

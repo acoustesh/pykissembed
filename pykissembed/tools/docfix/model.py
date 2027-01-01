@@ -33,17 +33,19 @@ SECTION_ORDER: tuple[str, ...] = (
 )
 
 # Sections whose body is a list of ``name : type`` (or bare ``type``) entries.
-ENTRY_SECTIONS = frozenset({
-    "Parameters",
-    "Other Parameters",
-    "Attributes",
-    "Methods",
-    "Returns",
-    "Yields",
-    "Receives",
-    "Raises",
-    "Warns",
-})
+ENTRY_SECTIONS = frozenset(
+    {
+        "Parameters",
+        "Other Parameters",
+        "Attributes",
+        "Methods",
+        "Returns",
+        "Yields",
+        "Receives",
+        "Raises",
+        "Warns",
+    }
+)
 
 # Sections whose entry header is a type, optionally prefixed by a name.
 TYPE_FIRST_SECTIONS = frozenset({"Returns", "Yields", "Receives"})

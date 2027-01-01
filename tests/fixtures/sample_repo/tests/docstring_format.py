@@ -70,12 +70,7 @@ def _run_ruff_docstring_check(target_dir: Path) -> list[DocstringViolation]:
         location_obj = item_obj.get("location")
         code = item_obj.get("code")
         message = item_obj.get("message")
-        if (
-            not isinstance(filename, str)
-            or not isinstance(location_obj, dict)
-            or not isinstance(code, str)
-            or not isinstance(message, str)
-        ):
+        if not isinstance(filename, str) or not isinstance(location_obj, dict) or not isinstance(code, str) or not isinstance(message, str):
             continue
         row_obj = location_obj.get("row")
         col_obj = location_obj.get("column")

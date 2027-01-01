@@ -154,17 +154,13 @@ def apply_drafts(text: str, facts: Facts | None, drafts: dict[str, str], *, widt
         doc.preamble,
         *sorted(
             doc.sections[1:],
-            key=lambda s: (
-                SECTION_ORDER.index(s.name) if s.name in SECTION_ORDER else len(SECTION_ORDER)
-            ),
+            key=lambda s: SECTION_ORDER.index(s.name) if s.name in SECTION_ORDER else len(SECTION_ORDER),
         ),
     ]
     return doc.render_normalized()
 
 
-def _draft_entry(
-    kind: str, name: str, value: str, facts: Facts | None, width: int
-) -> tuple[str, Entry] | None:
+def _draft_entry(kind: str, name: str, value: str, facts: Facts | None, width: int) -> tuple[str, Entry] | None:
     """Build the section entry for one drafted slot.
 
     Parameters

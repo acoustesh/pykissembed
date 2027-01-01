@@ -199,11 +199,7 @@ def _scan_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -
     except pytest.fail.Exception as exc:
         message = str(exc)
     prefix = "  module.py:"
-    reported = [
-        ":".join(line.removeprefix(prefix).split(":")[:3])
-        for line in message.splitlines()
-        if line.startswith(prefix)
-    ]
+    reported = [":".join(line.removeprefix(prefix).split(":")[:3]) for line in message.splitlines() if line.startswith(prefix)]
     # A scan that could not read the module fails without any location.
     assert bool(reported) == bool(message), message
     return reported
@@ -238,9 +234,7 @@ def _scan_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -
         ),
     ],
 )
-def test_typing_any_is_reported_under_every_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, expected: list[str]
-) -> None:
+def test_typing_any_is_reported_under_every_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, expected: list[str]) -> None:
     """Imports, aliases, qualified names and quoted types are each reported once."""
     assert _scan_python(tmp_path, monkeypatch, source) == expected
 
@@ -269,24 +263,18 @@ def test_typing_any_is_reported_under_every_name(
         ("from builtins import any as Loose; x: Loose = 1", 39),
     ],
 )
-def test_builtin_any_used_as_a_type_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, column: int
-) -> None:
+def test_builtin_any_used_as_a_type_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, column: int) -> None:
     """The built-in function is not a type, wherever a type is expected."""
     assert _scan_python(tmp_path, monkeypatch, f"{source}\n") == [f"1:{column}: builtins.any"]
 
 
-def test_builtin_any_as_a_type_default_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_builtin_any_as_a_type_default_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A type-parameter default is a type too."""
     reported = _scan_python(tmp_path, monkeypatch, "def f[T = any](x: T): ...\n")
     assert reported == ["1:11: builtins.any"]
 
 
-def test_ordinary_any_and_lookalikes_are_not_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_ordinary_any_and_lookalikes_are_not_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Calls, function references, data strings and unrelated names all pass."""
     source = (
         '"""Any text about typing.Any and any."""\n'
@@ -335,9 +323,7 @@ def _scan_typescript(
     return ""
 
 
-def test_typescript_directives_and_erasing_casts_are_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_typescript_directives_and_erasing_casts_are_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Directive comments and type-erasing casts each fail with their location."""
     message = _scan_typescript(
         tmp_path,
@@ -371,9 +357,7 @@ def test_typescript_directives_and_erasing_casts_are_reported(
     assert message.count("src/app.tsx:3:") == 1
 
 
-def test_typescript_lookalikes_and_tests_are_not_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_typescript_lookalikes_and_tests_are_not_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Strings, annotations, a lone ``as unknown``, ``as const``, and tests pass."""
     message = _scan_typescript(
         tmp_path,
@@ -395,11 +379,7 @@ def test_typescript_lookalikes_and_tests_are_not_reported(
     assert not message
 
 
-def test_python_only_projects_ignore_typescript(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_python_only_projects_ignore_typescript(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without ``typescript`` in ``languages`` TypeScript files are not scanned."""
-    message = _scan_typescript(
-        tmp_path, monkeypatch, {"src/app.ts": "// @ts-ignore\n"}, languages=("python",)
-    )
+    message = _scan_typescript(tmp_path, monkeypatch, {"src/app.ts": "// @ts-ignore\n"}, languages=("python",))
     assert not message

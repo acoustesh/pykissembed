@@ -181,9 +181,7 @@ def _run_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _run_typescript_audit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, require_jsdoc: bool
-) -> list[str]:
+def _run_typescript_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, require_jsdoc: bool) -> list[str]:
     """Run the audit on one documented and one undocumented TS function.
 
     Parameters
@@ -203,15 +201,10 @@ def _run_typescript_audit(
     src = tmp_path / "src"
     src.mkdir()
     _ = (src / "a.ts").write_text(
-        (
-            "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
-            "export function bare() { return 1; }\n"
-        ),
+        ("/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\nexport function bare() { return 1; }\n"),
         encoding="utf-8",
     )
-    config = PyqtestConfig(
-        paths=["src"], languages=["typescript"], jev_require_jsdoc=require_jsdoc, root=tmp_path
-    )
+    config = PyqtestConfig(paths=["src"], languages=["typescript"], jev_require_jsdoc=require_jsdoc, root=tmp_path)
     reset_config_cache()
     monkeypatch.setattr(jev_docstring_audit, "get_config", lambda: config)
     monkeypatch.setattr(jev, "get_config", lambda: config)
@@ -223,22 +216,16 @@ def _run_typescript_audit(
         return _Response(_answers_response(_PASS_LEVEL))
 
     monkeypatch.setattr(requests, "post", post)
-    jev_docstring_audit.TestJevDocstringAudit.test_jev_docstring_audit(
-        [src], update_baselines=False, cached_only=False
-    )
+    jev_docstring_audit.TestJevDocstringAudit.test_jev_docstring_audit([src], update_baselines=False, cached_only=False)
     return sent
 
 
-def test_undocumented_typescript_symbols_are_skipped_by_default(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_undocumented_typescript_symbols_are_skipped_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Missing JSDoc is left to the coverage and TSDoc gates; the rest is graded."""
     assert _run_typescript_audit(tmp_path, monkeypatch, require_jsdoc=False) == ["twice"]
 
 
-def test_require_jsdoc_fails_undocumented_typescript_symbols(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_require_jsdoc_fails_undocumented_typescript_symbols(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """With ``jev_require_jsdoc`` a missing JSDoc is level 0, as a missing docstring is."""
     with pytest.raises(pytest.fail.Exception) as failure:
         _ = _run_typescript_audit(tmp_path, monkeypatch, require_jsdoc=True)
@@ -487,18 +474,13 @@ def test_typescript_states_carry_their_jsdoc(tmp_path: Path) -> None:
     """A TS symbol's state starts with its JSDoc; TS test files are skipped."""
     (tmp_path / "__tests__").mkdir()
     _ = (tmp_path / "a.ts").write_text(
-        (
-            "/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\n"
-            "export function bare() { return 1; }\n"
-        ),
+        ("/** Doubles a number. */\nexport function twice(x: number) { return 2 * x; }\n\nexport function bare() { return 1; }\n"),
         encoding="utf-8",
     )
     _ = (tmp_path / "a.test.ts").write_text("export function t() {}\n", encoding="utf-8")
     _ = (tmp_path / "__tests__" / "b.ts").write_text("export function u() {}\n", encoding="utf-8")
 
-    states = jev.extract_symbol_states(
-        tmp_path, root=tmp_path, suffixes=LANGUAGE_SUFFIXES["typescript"]
-    )
+    states = jev.extract_symbol_states(tmp_path, root=tmp_path, suffixes=LANGUAGE_SUFFIXES["typescript"])
 
     assert [(s.file_key, s.symbol, s.lineno, s.has_docstring) for s in states] == [
         ("a.ts", "twice", 2, True),
@@ -515,9 +497,7 @@ def test_typescript_symbols_get_the_tsdoc_rubric_and_library_bar(
     """The rubric follows the file's language; ``Test*`` names in TS are library code."""
     asked: list[dict[str, dict[str, object]]] = []
 
-    def fake_ask(
-        _state: jev.SymbolState, questions: dict[str, dict[str, object]], **_kwargs: object
-    ) -> jev.Grade:
+    def fake_ask(_state: jev.SymbolState, questions: dict[str, dict[str, object]], **_kwargs: object) -> jev.Grade:
         asked.append(questions)
         return (5.0, 1.0)
 
@@ -738,9 +718,7 @@ def test_min_score_for_selects_the_test_bar_by_name() -> None:
     assert min_for(tst, data) == pytest.approx(2.5)
     # A malformed override falls back to that category's own default.
     assert min_for(lib, {"min_score": "x"}) == pytest.approx(jev_docstring_audit.DEFAULT_MIN_SCORE)
-    assert min_for(tst, {"test_min_score": "x"}) == pytest.approx(
-        jev_docstring_audit.DEFAULT_TEST_MIN_SCORE
-    )
+    assert min_for(tst, {"test_min_score": "x"}) == pytest.approx(jev_docstring_audit.DEFAULT_TEST_MIN_SCORE)
 
 
 def test_rubric_is_monotone_in_severity() -> None:

@@ -278,9 +278,7 @@ def load_all_complexity_maps() -> tuple[dict[str, int], dict[str, int]]:
         # A path outside the root (an absolute scan target) is used verbatim as
         # its prefix, which keeps the merged keys unambiguous instead of
         # inventing a "../"-style relative path that would not round-trip.
-        rel_dir = (
-            str(base_dir.relative_to(root)) if base_dir.is_relative_to(root) else str(base_dir)
-        )
+        rel_dir = str(base_dir.relative_to(root)) if base_dir.is_relative_to(root) else str(base_dir)
         sub_cc, sub_cog = _scan_complexity_directory(
             base_dir,
             prefix=f"{rel_dir}/",

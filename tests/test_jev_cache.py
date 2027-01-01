@@ -65,9 +65,7 @@ class _Transport:
         self.models: list[object] = []
         self.questions: list[dict[str, object]] = []
 
-    def __call__(
-        self, _url: str, *, headers: dict[str, str], json: dict[str, object], timeout: float
-    ) -> object:
+    def __call__(self, _url: str, *, headers: dict[str, str], json: dict[str, object], timeout: float) -> object:
         """Record the request, then raise or return the next outcome.
 
         Returns
@@ -280,15 +278,11 @@ def test_fallback_is_asked_after_three_retries(
         assert conn.execute("SELECT model FROM jev_responses").fetchall() == [(_FALLBACK,)]
     assert transport.models == [_MAIN, _MAIN, _MAIN, _MAIN, _FALLBACK]
     # Both models must judge the same source by the same rubric.
-    assert (
-        transport.questions == [{"state": jev.state_payload(_state()), "questions": _QUESTIONS}] * 5
-    )
+    assert transport.questions == [{"state": jev.state_payload(_state()), "questions": _QUESTIONS}] * 5
     assert pauses == [1.0, 2.0, 4.0]
 
 
-def test_main_model_grade_is_stored_under_its_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
-) -> None:
+def test_main_model_grade_is_stored_under_its_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]) -> None:
     """A grade from the last retry still belongs to the main model."""
     transport = _Transport(_unusable(), _unusable(), _unusable(), _scored())
     monkeypatch.setattr(requests, "post", transport)
@@ -345,9 +339,7 @@ def test_questions_and_model_invalidate_but_line_shift_does_not(
         assert _ask(conn, state) == 1
         assert _ask(conn, replace(state, lineno=20)) == 1
         assert calls == 1
-        questions: dict[str, dict[str, object]] = {
-            "score": {"type": "score", "criteria": ["very bad", "good"]}
-        }
+        questions: dict[str, dict[str, object]] = {"score": {"type": "score", "criteria": ["very bad", "good"]}}
         assert _ask(conn, state, questions=questions) == 1
         monkeypatch.setattr(jev, "JEV_MODEL", "typesafe/jev-next")
         assert _ask(conn, state, questions=questions) == 1
@@ -457,41 +449,28 @@ def test_missing_grade_names_its_cause(
 
 
 @pytest.mark.usefixtures("pauses")
-def test_each_model_reports_its_own_last_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_each_model_reports_its_own_last_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The report covers the last failure of both models, including timeouts."""
-    transport = _Transport(
-        _unusable(), _unusable(), _unusable(), requests.Timeout(), _http_response(404, b"")
-    )
+    transport = _Transport(_unusable(), _unusable(), _unusable(), requests.Timeout(), _http_response(404, b""))
     monkeypatch.setattr(requests, "post", transport)
-    assert _miss_reason(tmp_path) == (
-        f"{_MAIN}: no reply within 60s (tried 4 times); "
-        f"{_FALLBACK}: OpenRouter error 404 (Not Found)"
-    )
+    assert _miss_reason(tmp_path) == (f"{_MAIN}: no reply within 60s (tried 4 times); {_FALLBACK}: OpenRouter error 404 (Not Found)")
 
 
 def test_long_error_message_is_clipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A provider cannot flood the report with its error text."""
     body = json.dumps({"error": {"code": 400, "message": "x" * 5000}}).encode()
-    monkeypatch.setattr(
-        requests, "post", _Transport(_http_response(400, body), _http_response(400, body))
-    )
+    monkeypatch.setattr(requests, "post", _Transport(_http_response(400, body), _http_response(400, body)))
     main, fallback = _miss_reason(tmp_path).split("; ")
     assert main.removeprefix(f"{_MAIN}: ") == fallback.removeprefix(f"{_FALLBACK}: ")
     assert len(main.removeprefix(f"{_MAIN}: ")) == 250
 
 
 @pytest.mark.parametrize("padding", [0, 180, 190, 199])
-def test_error_message_never_quotes_the_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, padding: int
-) -> None:
+def test_error_message_never_quotes_the_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, padding: int) -> None:
     """A key echoed by the API is removed, even where the message is clipped."""
     message = "x" * padding + " Invalid key SECRET-openrouter-key"
     body = json.dumps({"error": {"code": 401, "message": message}}).encode()
-    monkeypatch.setattr(
-        requests, "post", _Transport(_http_response(401, body), _http_response(401, body))
-    )
+    monkeypatch.setattr(requests, "post", _Transport(_http_response(401, body), _http_response(401, body)))
     reason = _miss_reason(tmp_path, api_key="SECRET-openrouter-key")
     assert "OpenRouter error 401 (Unauthorized)" in reason
     assert "SECRET" not in reason
@@ -503,9 +482,7 @@ def test_key_is_loaded_without_surrounding_space(monkeypatch: pytest.MonkeyPatch
     assert jev.load_api_key() == "test-key"
 
 
-def test_stored_model_names_the_model_behind_a_grade(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_stored_model_names_the_model_behind_a_grade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Callers can tell a fallback grade from a main-model grade."""
     monkeypatch.setattr(requests, "post", _Transport(_http_response(400, b""), _scored()))
     with closing(jev.open_cache(PyqtestConfig(root=tmp_path))) as conn:
@@ -514,29 +491,18 @@ def test_stored_model_names_the_model_behind_a_grade(
         assert jev.stored_model(_state(), _QUESTIONS, conn) == _FALLBACK
 
 
-def test_request_failure_never_quotes_the_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_request_failure_never_quotes_the_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An invalid-header error quotes the key, so only its type is reported."""
     error = requests.exceptions.InvalidHeader("Bearer test-key")
     monkeypatch.setattr(requests, "post", _Transport(error, error))
-    assert _miss_reason(tmp_path) == (
-        f"{_MAIN}: request failed (InvalidHeader); {_FALLBACK}: request failed (InvalidHeader)"
-    )
+    assert _miss_reason(tmp_path) == (f"{_MAIN}: request failed (InvalidHeader); {_FALLBACK}: request failed (InvalidHeader)")
 
 
-def test_unreadable_error_body_is_still_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_unreadable_error_body_is_still_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An error body nested too deeply to decode cannot crash the report."""
     body = b"[" * 200_000
-    monkeypatch.setattr(
-        requests, "post", _Transport(_http_response(400, body), _http_response(400, body))
-    )
-    assert _miss_reason(tmp_path) == (
-        f"{_MAIN}: OpenRouter error 400 (Bad Request); "
-        f"{_FALLBACK}: OpenRouter error 400 (Bad Request)"
-    )
+    monkeypatch.setattr(requests, "post", _Transport(_http_response(400, body), _http_response(400, body)))
+    assert _miss_reason(tmp_path) == (f"{_MAIN}: OpenRouter error 400 (Bad Request); {_FALLBACK}: OpenRouter error 400 (Bad Request)")
 
 
 def test_missing_requests_package_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -550,9 +516,7 @@ def test_missing_requests_package_is_named(tmp_path: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.parametrize("stored", ['{"answers":{}}', "not json"])
-def test_unreadable_stored_answer_is_a_miss(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
-) -> None:
+def test_unreadable_stored_answer_is_a_miss(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str) -> None:
     """A stored answer without a score is replaced when a key is available."""
     monkeypatch.setattr(requests, "post", _Transport(_scored(), _scored()))
     with closing(jev.open_cache(PyqtestConfig(root=tmp_path))) as conn:
@@ -584,9 +548,7 @@ def test_cached_response_is_parsed_again_without_post(
     with closing(jev.open_cache(config)) as conn:
         assert _ask(conn, state) == 1
     with closing(jev.open_cache(config)) as conn:
-        assert jev.ask_jev(
-            state, _QUESTIONS, parse=lambda _payload: 0.5, api_key=None, conn=conn
-        ) == pytest.approx(0.5)
+        assert jev.ask_jev(state, _QUESTIONS, parse=lambda _payload: 0.5, api_key=None, conn=conn) == pytest.approx(0.5)
     assert calls == 1
 
 
@@ -617,9 +579,7 @@ def test_no_key_grades_cached_failure_and_skips_uncached_symbol(
             )
             == 1
         )
-    _ = module.write_text(
-        "def cached():\n    return 1\n\ndef uncached():\n    return 2\n", encoding="utf-8"
-    )
+    _ = module.write_text("def cached():\n    return 1\n\ndef uncached():\n    return 2\n", encoding="utf-8")
     monkeypatch.setattr(jev_comment_audit, "get_config", lambda: config)
     monkeypatch.setattr(jev, "get_config", lambda: config)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
@@ -630,9 +590,7 @@ def test_no_key_grades_cached_failure_and_skips_uncached_symbol(
 
     monkeypatch.setattr(requests, "post", no_post)
     with pytest.raises(pytest.fail.Exception) as exc_info:
-        jev_comment_audit.TestJevCommentAudit.test_jev_comment_audit(
-            [src], update_baselines=False, cached_only=False
-        )
+        jev_comment_audit.TestJevCommentAudit.test_jev_comment_audit([src], update_baselines=False, cached_only=False)
     message = str(exc_info.value)
     assert "cached" in message
     assert "1 ungraded" in message
@@ -657,6 +615,4 @@ def test_cached_only_never_posts_even_with_key(
 
     monkeypatch.setattr(requests, "post", no_post)
     with pytest.raises(pytest.skip.Exception, match=r"1 symbol\(s\) ungraded"):
-        jev_comment_audit.TestJevCommentAudit.test_jev_comment_audit(
-            [src], update_baselines=False, cached_only=True
-        )
+        jev_comment_audit.TestJevCommentAudit.test_jev_comment_audit([src], update_baselines=False, cached_only=True)

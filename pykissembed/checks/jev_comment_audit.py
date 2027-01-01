@@ -39,18 +39,9 @@ _SCORE_LEVELS: tuple[str, ...] = (
         "stale. This includes an unexplained hidden constraint or opaque intent, and a linter "
         "or type-checker suppression with no reason given."
     ),
-    (
-        "2 Minor: Repeated narration of obvious operations, or confusing wording whose meaning "
-        "can still be recovered."
-    ),
-    (
-        "3 No violation: Comments are accurate and useful, omitting comments is valid, or a "
-        "workaround is concisely justified."
-    ),
-    (
-        "4 No comments, and none needed: The code is straightforward, or its complexity is "
-        "explained by the docstring."
-    ),
+    ("2 Minor: Repeated narration of obvious operations, or confusing wording whose meaning can still be recovered."),
+    ("3 No violation: Comments are accurate and useful, omitting comments is valid, or a workaround is concisely justified."),
+    ("4 No comments, and none needed: The code is straightforward, or its complexity is explained by the docstring."),
 )
 # Keep this worked case in the question: the fixpoint guard needs a nearby
 # explanation even if a docstring describes the regex block's overall intent.
@@ -118,9 +109,7 @@ _QUESTIONS: dict[str, dict[str, object]] = {
 
 # ask_jev and the baseline reader take one positional argument, so the shared
 # helpers are bound to this audit's rubric once, here.
-_read_threshold = partial(
-    read_threshold, key="min_score", default=DEFAULT_MIN_SCORE, max_level=float(_MAX_LEVEL)
-)
+_read_threshold = partial(read_threshold, key="min_score", default=DEFAULT_MIN_SCORE, max_level=float(_MAX_LEVEL))
 _parse_grade = partial(parse_grade, question_id=_QUESTION_ID, n_levels=len(_SCORE_LEVELS))
 
 

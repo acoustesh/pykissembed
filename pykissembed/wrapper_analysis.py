@@ -60,11 +60,7 @@ def parse_source_files(paths: list[Path]) -> list[tuple[Path, ast.Module]]:
     # Resolve first so overlapping configured directories cannot parse the
     # same source file twice; sorting keeps later diagnostics deterministic.
     files = sorted(
-        {
-            file_path.resolve()
-            for base_dir in paths
-            for file_path in iter_py_files(base_dir)
-        },
+        {file_path.resolve() for base_dir in paths for file_path in iter_py_files(base_dir)},
     )
     modules: list[tuple[Path, ast.Module]] = []
     for file_path in files:
@@ -431,11 +427,7 @@ def _parent_map(tree: ast.Module) -> dict[ast.AST, ast.AST]:
     """
     # Python AST nodes have no parent pointers, but qualified names must walk
     # outward through every containing class and function scope.
-    return {
-        child: parent
-        for parent in ast.walk(tree)
-        for child in ast.iter_child_nodes(parent)
-    }
+    return {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
 
 
 def _wrapper_identifier(

@@ -57,11 +57,7 @@ def _node(source: str, name: str) -> tuple[DefNode, bool]:
     """
     tree = ast.parse(dedent(source))
     parents = {id(c): p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
-    node = next(
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and n.name == name
-    )
+    node = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and n.name == name)
     return node, isinstance(parents.get(id(node)), ast.ClassDef)
 
 
@@ -134,9 +130,7 @@ def _all_docstrings() -> list[str]:
         for path in iter_py_files(base):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
-                if isinstance(
-                    node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
-                ):
+                if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
                     doc = ast.get_docstring(node)
                     if doc is not None:
                         found.append(doc)
@@ -348,9 +342,7 @@ class TestDeterministicFixes:
             "m",
         )
         assert _codes(outcome, "fix") >= {"DF020", "DF021", "DF024", "DF025"}
-        assert outcome.text.endswith(
-            "Parameters\n----------\na : int\n    First.\n*args : str\n    Extra."
-        )
+        assert outcome.text.endswith("Parameters\n----------\na : int\n    First.\n*args : str\n    Extra.")
         assert outcome.allowance["instance"] == 1
 
     @staticmethod
@@ -504,9 +496,7 @@ class TestSource:
     def test_render_keeps_quotes_prefix_and_trailing_blank() -> None:
         """Rendering keeps the prefix, quote style and closing blank line."""
         slot = TestSource._slot("def f():\n    r'''Do.\n\n    More.\n\n    '''\n")
-        assert render_token(slot, "Do.\n\nMore and more.", "\n") == (
-            "r'''Do.\n\n    More and more.\n\n    '''"
-        )
+        assert render_token(slot, "Do.\n\nMore and more.", "\n") == ("r'''Do.\n\n    More and more.\n\n    '''")
 
     @staticmethod
     def test_render_refuses_unsafe_text() -> None:
@@ -552,9 +542,7 @@ class TestEngine:
         path = tmp_path / "m.py"
         text = 'def f(a: int):\r\n    """Do.\r\n\r\n    Args:\r\n        a: Value.\r\n    """\r\n'
         _ = path.write_bytes(text.encode())
-        result = process_file(
-            path, "m.py", Options(_SELECTED, write=True, allow_dirty=True), _NO_RUFF
-        )
+        result = process_file(path, "m.py", Options(_SELECTED, write=True, allow_dirty=True), _NO_RUFF)
         assert result.written, result.error
         data = path.read_bytes().decode()
         assert "\r\n    Parameters\r\n    ----------\r\n    a : int\r\n" in data
@@ -566,9 +554,7 @@ class TestEngine:
         path = tmp_path / "m.py"
         original = 'def f(a):\n    """Do\\tit.\n\n    Args:\n        a: Value.\n    """\n'
         _ = path.write_text(original)
-        result = process_file(
-            path, "m.py", Options(_SELECTED, write=True, allow_dirty=True), _NO_RUFF
-        )
+        result = process_file(path, "m.py", Options(_SELECTED, write=True, allow_dirty=True), _NO_RUFF)
         assert path.read_text() == original
         assert any(f.finding.code == "DF001" for f in result.findings)
 
@@ -688,10 +674,7 @@ class TestDraft:
             {"param:a": "First.", "returns": "One."},
             width=60,
         )
-        assert text == (
-            "Do.\n\nParameters\n----------\na : int\n    First.\nb : str\n    Kept.\n\n"
-            "Returns\n-------\nint\n    One."
-        )
+        assert text == ("Do.\n\nParameters\n----------\na : int\n    First.\nb : str\n    Kept.\n\nReturns\n-------\nint\n    One.")
 
 
 class _FakeDecision:
@@ -722,9 +705,7 @@ class TestGrade:
     """The ``--grade`` comparison of a docstring before and after a rewrite."""
 
     @staticmethod
-    def _verdict(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: float, after: float, busy: str
-    ) -> str:
+    def _verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: float, after: float, busy: str) -> str:
         """Compare two grades while the main model is unavailable for one text.
 
         Parameters
@@ -756,9 +737,7 @@ class TestGrade:
         monkeypatch.setattr(requests, "post", post)
         original, updated = ('def f():\n    """Original."""\n', 'def f():\n    """Rewritten."""\n')
         with closing(jev.open_cache(PyqtestConfig(root=tmp_path))) as conn:
-            return JevGrader("test-key", conn, {}).verdict(
-                _node(original, "f")[0], original, _node(updated, "f")[0], updated, "m.py"
-            )
+            return JevGrader("test-key", conn, {}).verdict(_node(original, "f")[0], original, _node(updated, "f")[0], updated, "m.py")
 
     @pytest.mark.parametrize(
         ("before", "after", "reason"),
@@ -783,13 +762,9 @@ class TestGrade:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: float, busy: str
     ) -> None:
         """A rewrite is refused when only the grading model might have changed."""
-        assert self._verdict(tmp_path, monkeypatch, 4.2, after, busy) == (
-            "the rewrite and the original were graded by different models"
-        )
+        assert self._verdict(tmp_path, monkeypatch, 4.2, after, busy) == ("the rewrite and the original were graded by different models")
 
-    def test_added_docstring_needs_no_second_grade(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_added_docstring_needs_no_second_grade(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A missing docstring has no model, so a new one is judged on its own."""
         reply = _FakeDecision({"answers": {"docstring_score": {"score": 4.0}}})
 
@@ -799,9 +774,7 @@ class TestGrade:
         monkeypatch.setattr(requests, "post", post)
         original, updated = "def f():\n    pass\n", 'def f():\n    """Added."""\n'
         with closing(jev.open_cache(PyqtestConfig(root=tmp_path))) as conn:
-            verdict = JevGrader("test-key", conn, {}).verdict(
-                _node(original, "f")[0], original, _node(updated, "f")[0], updated, "m.py"
-            )
+            verdict = JevGrader("test-key", conn, {}).verdict(_node(original, "f")[0], original, _node(updated, "f")[0], updated, "m.py")
         assert not verdict
 
 

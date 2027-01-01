@@ -283,19 +283,11 @@ def _nested_statements(statement: ast.stmt) -> list[ast.stmt]:
         Statements from its ``body``, ``orelse``, ``finalbody`` and ``case``
         blocks; empty for a simple statement.
     """
-    blocks: list[object] = [
-        getattr(statement, name, None) for name in ("body", "orelse", "finalbody")
-    ]
+    blocks: list[object] = [getattr(statement, name, None) for name in ("body", "orelse", "finalbody")]
     if isinstance(statement, ast.Match):
         blocks.extend(case.body for case in statement.cases)
     # An ast.IfExp also has a "body", but it is an expression, not statements.
-    return [
-        item
-        for block in blocks
-        if is_json_list(block)
-        for item in block
-        if isinstance(item, ast.stmt)
-    ]
+    return [item for block in blocks if is_json_list(block) for item in block if isinstance(item, ast.stmt)]
 
 
 def _rethrown(names: set[str]) -> str:
@@ -315,9 +307,7 @@ def _rethrown(names: set[str]) -> str:
     return next(iter(names)) if len(names) == 1 and not names & _CATCH_ALL else ""
 
 
-def _try_blocks(
-    statement: ast.Try | ast.TryStar, caught: frozenset[str], active: str
-) -> list[tuple[list[ast.stmt], frozenset[str], str]]:
+def _try_blocks(statement: ast.Try | ast.TryStar, caught: frozenset[str], active: str) -> list[tuple[list[ast.stmt], frozenset[str], str]]:
     """Split a ``try`` statement into blocks with the context each runs in.
 
     Parameters
@@ -473,11 +463,7 @@ def _class_facts(node: ast.ClassDef) -> Facts:
             facts.params = _signature(child, _implicit_param(child, in_class=True))
             facts.signature_known = True
             facts.attributes = _self_attributes(child)
-        elif (
-            isinstance(child, ast.AnnAssign)
-            and isinstance(child.target, ast.Name)
-            and not child.target.id.startswith("_")
-        ):
+        elif isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name) and not child.target.id.startswith("_"):
             facts.attributes.append(Param(child.target.id, ast.unparse(child.annotation)))
     return facts
 

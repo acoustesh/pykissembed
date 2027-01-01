@@ -197,10 +197,7 @@ class TestInit:
     ) -> None:
         """Forced scaffolding retains an explicit cached_only = false opt-in."""
         pyproject = tmp_path / "pyproject.toml"
-        text = (
-            '[project]\nname = "demo"\nversion = "0.1.0"\n'
-            '[tool.pykissembed]\npaths = ["lib"]\ncached_only = false\n'
-        )
+        text = '[project]\nname = "demo"\nversion = "0.1.0"\n[tool.pykissembed]\npaths = ["lib"]\ncached_only = false\n'
         _ = pyproject.write_text(text, encoding="utf-8")
         monkeypatch.chdir(tmp_path)
 
@@ -234,9 +231,7 @@ class TestInit:
         assert '"python.testing.pytestEnabled": true' in settings
 
     @staticmethod
-    def test_init_vscode_settings_idempotent(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_init_vscode_settings_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Running init twice in a row is a no-op the second time."""
         pyproject = tmp_path / "pyproject.toml"
         _ = pyproject.write_text(

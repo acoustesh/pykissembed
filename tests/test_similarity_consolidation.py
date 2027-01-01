@@ -62,11 +62,7 @@ def _answers(
         answer["score"] = score
     if confidence is not None:
         answer["confidence"] = confidence
-    yes_no = (
-        {"shared_rule": 0.84, "separate_contracts": 0.71, "needs_flags": 0.18}
-        if evidence is None
-        else evidence
-    )
+    yes_no = {"shared_rule": 0.84, "separate_contracts": 0.71, "needs_flags": 0.18} if evidence is None else evidence
     answers: Body = {key: {"type": "noul", "noul": value} for key, value in yes_no.items()}
     answers["consolidation_score"] = answer
     return {"answers": answers, "id": "gen-test", "model": "test", "usage": {}}
@@ -103,9 +99,7 @@ def _edge(score: float = 0.966) -> FlaggedEdge:
 
 
 @pytest.fixture
-def stub_jev(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Callable[[Body], list[Body]]:
+def stub_jev(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[Body], list[Body]]:
     """Point the review at a temporary project and a canned Jev reply.
 
     Returns
@@ -208,9 +202,7 @@ def _question(body: Body, key: str) -> Body:
     return question
 
 
-def test_rubric_matches_decision_table(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_rubric_matches_decision_table(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """The request asks the agreed question on the agreed 0-3 ladder."""
     bodies = stub_jev(_answers())
 
@@ -229,19 +221,11 @@ def test_rubric_matches_decision_table(
     ]
     instructions = score_question["instructions"]
     assert isinstance(instructions, str)
-    assert (
-        "What level of consolidation would simplify future changes to these two functions?"
-        in instructions
-    )
-    assert {
-        _question(bodies[0], key)["type"]
-        for key in ("shared_rule", "separate_contracts", "needs_flags")
-    } == {"noul"}
+    assert "What level of consolidation would simplify future changes to these two functions?" in instructions
+    assert {_question(bodies[0], key)["type"] for key in ("shared_rule", "separate_contracts", "needs_flags")} == {"noul"}
 
 
-def test_question_scores_finished_consolidation_as_zero(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_question_scores_finished_consolidation_as_zero(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A pair that already shares its implementation is not asked to change again."""
     bodies = stub_jev(_answers())
 
@@ -249,15 +233,10 @@ def test_question_scores_finished_consolidation_as_zero(
 
     instructions = _question(bodies[0], "consolidation_score")["instructions"]
     assert isinstance(instructions, str)
-    assert (
-        "If both functions already delegate to the same shared implementation and only thin entry points remain, score 0"
-        in instructions
-    )
+    assert "If both functions already delegate to the same shared implementation and only thin entry points remain, score 0" in instructions
 
 
-def test_fail_bar_clears_just_below(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_fail_bar_clears_just_below(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A confident score just under the bar clears and is still shown."""
     _ = stub_jev(_answers(0.99, 0.7))
 
@@ -265,9 +244,7 @@ def test_fail_bar_clears_just_below(
         assert _triage(tmp_path) is None
 
 
-def test_fail_bar_fails_at_the_bar(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_fail_bar_fails_at_the_bar(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A score equal to the bar needs a change."""
     _ = stub_jev(_answers(1.0, 0.7))
 
@@ -277,9 +254,7 @@ def test_fail_bar_fails_at_the_bar(
     assert "Needs change (1)" in report
 
 
-def test_missing_confidence_below_bar_stays_failed(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_missing_confidence_below_bar_stays_failed(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A low score cannot clear a pair when the model reports no confidence."""
     _ = stub_jev(_answers(0.4, None))
 
@@ -290,9 +265,7 @@ def test_missing_confidence_below_bar_stays_failed(
     assert "Needs change" not in report
 
 
-def test_low_score_at_confidence_floor_clears(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_low_score_at_confidence_floor_clears(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """Confidence exactly at the floor is enough to clear a low score."""
     _ = stub_jev(_answers(0.4, 0.35))
 
@@ -336,9 +309,7 @@ def test_high_score_at_confidence_floor_fails(
     assert "Needs change (1)" in report
 
 
-def test_low_confidence_warning_survives_warnings_as_errors(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_low_confidence_warning_survives_warnings_as_errors(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A warn-only pair is a pass even under ``-W error``."""
     _ = stub_jev(_answers(1.38, 0.28))
 
@@ -347,9 +318,7 @@ def test_low_confidence_warning_survives_warnings_as_errors(
         assert _triage(tmp_path) is None
 
 
-def test_unavailable_grade_stays_failed(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_unavailable_grade_stays_failed(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """Cache-only misses make no request and keep the pair failing."""
     bodies = stub_jev(_answers(0.0, 0.9))
 
@@ -358,9 +327,7 @@ def test_unavailable_grade_stays_failed(
     assert bodies == []
     assert report is not None
     assert "Ungraded (1)" in report
-    assert _no_grade_line(report) == (
-        "  No grade: no stored grade, and this run uses only stored grades"
-    )
+    assert _no_grade_line(report) == ("  No grade: no stored grade, and this run uses only stored grades")
 
 
 def test_missing_key_is_named(
@@ -377,14 +344,10 @@ def test_missing_key_is_named(
     assert bodies == []
     assert report is not None
     assert "Ungraded (1)" in report
-    assert _no_grade_line(report) == (
-        "  No grade: no stored grade, and OPENROUTER_API_KEY is not set"
-    )
+    assert _no_grade_line(report) == ("  No grade: no stored grade, and OPENROUTER_API_KEY is not set")
 
 
-def test_api_error_is_shown_on_its_pair(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_api_error_is_shown_on_its_pair(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """Both models' messages reach the report without the key; the pair stays failed."""
     bodies = stub_jev({"error": {"code": 429, "message": "Rate limit exceeded for test-key"}})
 
@@ -394,16 +357,12 @@ def test_api_error_is_shown_on_its_pair(
     assert report is not None
     assert "Ungraded (1)" in report
     error = "OpenRouter error 429 (Too Many Requests): Rate limit exceeded for [API key]"
-    assert _no_grade_line(report) == (
-        f"  No grade: {jev.JEV_MODEL}: {error} (tried 4 times); {jev.JEV_FALLBACK_MODEL}: {error}"
-    )
+    assert _no_grade_line(report) == (f"  No grade: {jev.JEV_MODEL}: {error} (tried 4 times); {jev.JEV_FALLBACK_MODEL}: {error}")
     assert report.index("src/a.py:alpha vs src/b.py:beta") < report.index("No grade:")
     assert "test-key" not in report
 
 
-def test_refused_score_stays_failed(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_refused_score_stays_failed(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A refusal by both models keeps the pair failing and is asked again next run."""
     bodies = stub_jev(_answers(None))
 
@@ -442,9 +401,7 @@ def test_ungraded_pair_does_not_stop_the_review(
     assert "the answer has no usable score" in _no_grade_line(report)
 
 
-def test_report_explains_failure(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_report_explains_failure(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A failing pair shows its decision, distribution, evidence and sources."""
     _ = stub_jev(_answers())
 
@@ -458,9 +415,7 @@ def test_report_explains_failure(
     assert "Gemini-AST 96.6%" in report
 
 
-def test_missing_evidence_keeps_grade(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_missing_evidence_keeps_grade(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A refused evidence question does not discard the score."""
     _ = stub_jev(_answers(evidence={"shared_rule": 0.84, "separate_contracts": 0.71}))
 
@@ -471,9 +426,7 @@ def test_missing_evidence_keeps_grade(
     assert "needs flags: no answer" in report
 
 
-def test_pair_sent_once_across_providers(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_pair_sent_once_across_providers(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """The same pair in either order makes one request and names each provider."""
     bodies = stub_jev(_answers())
     first, second, _ = _edge()
@@ -488,9 +441,7 @@ def test_pair_sent_once_across_providers(
     assert "Gemini-AST 96.6%, Gemini-Text 96.1%" in report
 
 
-def test_same_named_functions_keep_their_own_callers(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_same_named_functions_keep_their_own_callers(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """Callers are attributed by file, not by the shared function name."""
     bodies = stub_jev(_answers())
     for stem in ("a", "b"):
@@ -509,9 +460,7 @@ def test_same_named_functions_keep_their_own_callers(
     assert "use_a" not in section_b
 
 
-def test_imported_function_call_is_listed(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_imported_function_call_is_listed(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A caller in another file is found through its from-import."""
     bodies = stub_jev(_answers())
     _ = (tmp_path / "src" / "a.py").write_text("def alpha():\n    return 1\n", encoding="utf-8")
@@ -536,9 +485,7 @@ def _write_sources(root: Path, sources: dict[str, str]) -> None:
         _ = path.write_text(source, encoding="utf-8")
 
 
-def test_calls_to_other_modules_are_not_callers(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_calls_to_other_modules_are_not_callers(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A same-named call on another module belongs to that module."""
     bodies = stub_jev(_answers())
     _write_sources(
@@ -563,9 +510,7 @@ def test_calls_to_other_modules_are_not_callers(
     assert "use_json" not in section_b
 
 
-def test_import_path_distinguishes_same_named_modules(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_import_path_distinguishes_same_named_modules(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """An import of ``x.utils`` does not count for ``y/utils.py``."""
     bodies = stub_jev(_answers())
     _write_sources(
@@ -589,9 +534,7 @@ def test_import_path_distinguishes_same_named_modules(
     assert "consumer" not in section_y
 
 
-def test_unimported_receiver_is_not_a_caller(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_unimported_receiver_is_not_a_caller(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A local object named like the module does not call its function."""
     bodies = stub_jev(_answers())
     _write_sources(
@@ -646,9 +589,7 @@ def test_import_forms_reach_the_target(
     assert "src/pkg/user.py:consumer" not in beta_section
 
 
-def test_cleared_pair_survives_warnings_as_errors(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_cleared_pair_survives_warnings_as_errors(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A cleared pair is a pass even under ``-W error``."""
     _ = stub_jev(_answers(0.4, 0.7))
 
@@ -699,14 +640,10 @@ def test_time_budget_stops_requests_but_keeps_cached_grades(
     assert "Needs change (1)" in report
     assert "Ungraded (1)" in report
     assert "Review stopped new requests at its 0s time budget." in report
-    assert _no_grade_line(report) == (
-        "  No grade: no stored grade, and the time budget was already spent"
-    )
+    assert _no_grade_line(report) == ("  No grade: no stored grade, and the time budget was already spent")
 
 
-def test_long_function_keeps_second_in_state(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_long_function_keeps_second_in_state(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A huge first function cannot push the second out of the model's input."""
     bodies = stub_jev(_answers())
     long_edge: FlaggedEdge = (
@@ -722,9 +659,7 @@ def test_long_function_keeps_second_in_state(
     assert len(source) <= jev.MAX_STATE_CHARS
 
 
-def test_moving_a_function_keeps_its_cached_grade(
-    tmp_path: Path, stub_jev: Callable[[Body], list[Body]]
-) -> None:
+def test_moving_a_function_keeps_its_cached_grade(tmp_path: Path, stub_jev: Callable[[Body], list[Body]]) -> None:
     """A changed line number alone does not trigger another request."""
     bodies = stub_jev(_answers())
     first, second, score = _edge()

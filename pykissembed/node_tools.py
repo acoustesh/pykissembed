@@ -30,9 +30,7 @@ _PACKAGE_FILES = ("package.json", "package-lock.json", "run.mjs")
 _NODE_22_FLOOR = (22, 22, 2)
 _NODE_FLOOR = (24, 15, 0)
 _TIMEOUT_SECONDS = 1800
-_TSC_LOCATED = re.compile(
-    r"^(?P<file>.+?)\((?P<line>\d+),(?P<column>\d+)\): (?:error|warning) (?P<code>TS\d+): (?P<message>.*)$"
-)
+_TSC_LOCATED = re.compile(r"^(?P<file>.+?)\((?P<line>\d+),(?P<column>\d+)\): (?:error|warning) (?P<code>TS\d+): (?P<message>.*)$")
 _TSC_GLOBAL = re.compile(r"^(?:error|warning) (?P<code>TS\d+): (?P<message>.*)$")
 
 
@@ -82,9 +80,7 @@ def _executable(name: str) -> str:
     """
     found = shutil.which(name)
     if found is None:
-        msg = (
-            f"pykissembed's TypeScript gates need Node.js >= 22.22.2 ({name!r} not found on PATH)."
-        )
+        msg = f"pykissembed's TypeScript gates need Node.js >= 22.22.2 ({name!r} not found on PATH)."
         raise ToolchainError(msg)
     return found
 
@@ -192,11 +188,7 @@ def _relative(path: str, root: Path) -> str:
     # tsc reports paths relative to its cwd and ESLint absolute ones; joining
     # onto root handles both, since an absolute path replaces the prefix.
     resolved = (root / path).resolve()
-    return (
-        resolved.relative_to(root.resolve()).as_posix()
-        if resolved.is_relative_to(root.resolve())
-        else path
-    )
+    return resolved.relative_to(root.resolve()).as_posix() if resolved.is_relative_to(root.resolve()) else path
 
 
 def typescript_project(base_dir: Path, root: Path) -> Path:
@@ -259,9 +251,7 @@ def _position(value: object) -> int:
     return int(value)
 
 
-def run_eslint(
-    preset: str, files: list[Path], *, root: Path, rules: dict[str, object]
-) -> list[Diagnostic]:
+def run_eslint(preset: str, files: list[Path], *, root: Path, rules: dict[str, object]) -> list[Diagnostic]:
     """Lint *files* with one of the shipped presets.
 
     Parameters
@@ -356,15 +346,11 @@ def parse_tsc_output(output: str, *, cwd: Path, root: Path, tsconfig: Path) -> l
             )
         elif global_error:
             file = _relative(str(tsconfig), root)
-            diagnostics.append(
-                Diagnostic(file, 0, 0, global_error["code"], global_error["message"])
-            )
+            diagnostics.append(Diagnostic(file, 0, 0, global_error["code"], global_error["message"]))
         # tsc indents the elaboration chain of a type mismatch under its error.
         elif line.startswith(" ") and diagnostics:
             last = diagnostics[-1]
-            diagnostics[-1] = Diagnostic(
-                last.file, last.line, last.column, last.code, f"{last.message} {line.strip()}"
-            )
+            diagnostics[-1] = Diagnostic(last.file, last.line, last.column, last.code, f"{last.message} {line.strip()}")
     return diagnostics
 
 

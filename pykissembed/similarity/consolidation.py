@@ -70,14 +70,8 @@ _LEVELS: tuple[str, ...] = (
         "0 Keep separate: The similar code implements rules that can change independently, "
         "or sharing it would add more complexity than it removes."
     ),
-    (
-        "1 Extract shared logic: Both functions implement a specific rule that should change "
-        "in one place. Their workflows remain distinct."
-    ),
-    (
-        "2 Share the core workflow: Both functions follow the same core workflow, but their "
-        "public contracts require separate entry points."
-    ),
+    ("1 Extract shared logic: Both functions implement a specific rule that should change in one place. Their workflows remain distinct."),
+    ("2 Share the core workflow: Both functions follow the same core workflow, but their public contracts require separate entry points."),
     (
         "3 Consolidate: Both functions have the same responsibility. One function can serve "
         "both sets of callers without caller-specific flags or branches."
@@ -222,9 +216,7 @@ def _names_file(module: str, level: int, importer: Path, target: Path) -> bool:
     return bool(parts) and module_path.parts[-len(parts) :] == parts
 
 
-def _target_bindings(
-    tree: ast.Module, importer: Path, target: Path, name: str
-) -> tuple[set[str], set[str]]:
+def _target_bindings(tree: ast.Module, importer: Path, target: Path, name: str) -> tuple[set[str], set[str]]:
     """Find the local names through which a module can call the function.
 
     Parameters
@@ -247,11 +239,7 @@ def _target_bindings(
     receivers: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            receivers.update(
-                alias.asname or alias.name
-                for alias in node.names
-                if _names_file(alias.name, 0, importer, target)
-            )
+            receivers.update(alias.asname or alias.name for alias in node.names if _names_file(alias.name, 0, importer, target))
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
             for alias in node.names:
@@ -309,11 +297,7 @@ def _is_target_call(called: ast.expr, name: str, names: set[str], receivers: set
     """
     if isinstance(called, ast.Name):
         return called.id in names
-    return (
-        isinstance(called, ast.Attribute)
-        and called.attr == name
-        and ast.unparse(called.value) in receivers
-    )
+    return isinstance(called, ast.Attribute) and called.attr == name and ast.unparse(called.value) in receivers
 
 
 def _call_sites(func: FunctionInfo, modules: _Modules, root: Path) -> list[str]:
@@ -349,8 +333,7 @@ def _call_sites(func: FunctionInfo, modules: _Modules, root: Path) -> list[str]:
             f"{file_key}:{owner}(): {ast.unparse(call)[:_MAX_CALL_CHARS]}"
             for owner, call in _owned_calls(tree)
             # Recursion says nothing about the contract with outside callers.
-            if not (local and owner == func.name)
-            and _is_target_call(call.func, func.name, names, receivers)
+            if not (local and owner == func.name) and _is_target_call(call.func, func.name, names, receivers)
         )
     return sites[:_MAX_CALL_SITES]
 
@@ -403,10 +386,7 @@ def _pair_state(pair: _Pair, modules: _Modules, root: Path) -> SymbolState:
     """
     first, second = pair.first, pair.second
     # Line numbers stay out of the text so moving code keeps its cached grade.
-    source = "\n\n".join(
-        _function_section(label, func, modules, root)
-        for label, func in (("A", first), ("B", second))
-    )
+    source = "\n\n".join(_function_section(label, func, modules, root) for label, func in (("A", first), ("B", second)))
     return SymbolState(
         file_key=f"{first.file} | {second.file}",
         symbol=f"{first.name} | {second.name}",
@@ -598,14 +578,9 @@ def _warn_passing_pairs(grouped: dict[str, list[_Row]], fail_score: float) -> No
             # Cleared rows always have a verdict; this only narrows the type.
             if not isinstance(verdict, str)
         ]
-        messages.append(
-            f"Jev consolidation review: {len(cleared)} flagged pair(s) cleared:\n"
-            + "\n".join(cleared)
-        )
+        messages.append(f"Jev consolidation review: {len(cleared)} flagged pair(s) cleared:\n" + "\n".join(cleared))
     if grouped[_WARN_ONLY]:
-        entries = "\n\n".join(
-            _format_pair(pair, verdict, fail_score) for pair, verdict in grouped[_WARN_ONLY]
-        )
+        entries = "\n\n".join(_format_pair(pair, verdict, fail_score) for pair, verdict in grouped[_WARN_ONLY])
         messages.append(
             (
                 f"Jev consolidation review: {len(grouped[_WARN_ONLY])} flagged pair(s) "
@@ -646,21 +621,15 @@ def _build_report(rows: list[_Row], fail_score: float, note: str | None) -> str 
     if not failed:
         return None
     sections = [
-        f"{name} ({len(grouped[name])}):\n"
-        + "\n\n".join(_format_pair(pair, verdict, fail_score) for pair, verdict in grouped[name])
+        f"{name} ({len(grouped[name])}):\n" + "\n\n".join(_format_pair(pair, verdict, fail_score) for pair, verdict in grouped[name])
         for name in _FAILED_BUCKETS
         if grouped[name]
     ]
-    header = (
-        f"Jev consolidation review: {failed} of {len(rows)} flagged pair(s) remain failed "
-        f"(model {JEV_MODELS_LABEL})."
-    )
+    header = f"Jev consolidation review: {failed} of {len(rows)} flagged pair(s) remain failed (model {JEV_MODELS_LABEL})."
     return "\n\n".join([header, *([note] if note is not None else []), *sections])
 
 
-def _grade_pairs(
-    pairs: list[_Pair], modules: _Modules, config: PyqtestConfig, *, cached_only: bool
-) -> tuple[list[_Outcome], str | None]:
+def _grade_pairs(pairs: list[_Pair], modules: _Modules, config: PyqtestConfig, *, cached_only: bool) -> tuple[list[_Outcome], str | None]:
     """Grade pairs in order, leaving the rest ungraded if the review must stop.
 
     Parameters
@@ -695,11 +664,7 @@ def _grade_pairs(
                     note = f"Review stopped new requests at its {_REVIEW_BUDGET_SECONDS:g}s time budget."
                 state = _pair_state(pair, modules, config.root)
                 try:
-                    outcomes.append(
-                        require_grade(
-                            state, _QUESTIONS, parse=_parse_verdict, api_key=active_key, conn=conn
-                        )
-                    )
+                    outcomes.append(require_grade(state, _QUESTIONS, parse=_parse_verdict, api_key=active_key, conn=conn))
                 except UngradedError as exc:
                     outcomes.append(str(exc) if active_key is not None else f"{exc}, and {offline}")
     except (sqlite3.Error, OSError) as exc:

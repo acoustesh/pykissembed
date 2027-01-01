@@ -30,9 +30,7 @@ def test_load_json_decodes_text_and_bytes(text: str | bytes) -> None:
         (None, False, False, False),
     ],
 )
-def test_guards_accept_only_what_they_claim(
-    value: object, *, any_dict: bool, json_object: bool, json_list: bool
-) -> None:
+def test_guards_accept_only_what_they_claim(value: object, *, any_dict: bool, json_object: bool, json_list: bool) -> None:
     """A dict with other keys is no JSON object, and a tuple is no JSON list."""
     assert is_object_dict(value) is any_dict
     assert is_json_object(value) is json_object

@@ -167,9 +167,7 @@ def _decorator_lines(
     # cached text embeddings of every multi-decorator function.
     for decorator in node.decorator_list:
         if decorator.lineno < start_line:
-            decorator_lines.extend(
-                lines[line_number - 1] for line_number in range(decorator.lineno, start_line)
-            )
+            decorator_lines.extend(lines[line_number - 1] for line_number in range(decorator.lineno, start_line))
     return decorator_lines
 
 
@@ -272,11 +270,7 @@ def _fallback_comment_lines(lines: list[str], start_line: int, end_line: int) ->
     list[str]
         Candidate comment lines selected by text matching.
     """
-    return [
-        lines[line_index]
-        for line_index in range(start_line - 1, end_line)
-        if line_index < len(lines) and "#" in lines[line_index]
-    ]
+    return [lines[line_index] for line_index in range(start_line - 1, end_line) if line_index < len(lines) and "#" in lines[line_index]]
 
 
 def _append_unique_comment_lines(parts: list[str], comment_lines: list[str]) -> None:
@@ -592,9 +586,7 @@ def extract_function_infos(
             p.read_text(encoding="utf-8"),
             p,
             min_loc,
-            f"{file_prefix}{p.relative_to(directory).parent!s}/"
-            if recursive and p.parent != directory
-            else file_prefix,
+            f"{file_prefix}{p.relative_to(directory).parent!s}/" if recursive and p.parent != directory else file_prefix,
         )
     ]
 
@@ -647,11 +639,7 @@ def extract_function_infos_from_directories(
     root = get_config().root.resolve()
     all_functions: list[FunctionInfo] = []
     for base_dir in collapse_scan_directories(directories):
-        rel_dir = (
-            base_dir.relative_to(root).as_posix()
-            if base_dir.is_relative_to(root)
-            else str(base_dir)
-        )
+        rel_dir = base_dir.relative_to(root).as_posix() if base_dir.is_relative_to(root) else str(base_dir)
         prefix = "" if rel_dir == "." else f"{rel_dir}/"
         all_functions.extend(
             extract_function_infos(

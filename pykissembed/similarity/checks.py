@@ -194,10 +194,7 @@ def _missing_embeddings_advice(
         # Only reachable under --cached-only: with every member cached, a
         # normal run would have rebuilt combined locally instead of skipping.
         return [
-            (
-                "All member embeddings are cached; rerun without --cached-only "
-                "to rebuild Combined locally (no API calls needed)."
-            ),
+            ("All member embeddings are cached; rerun without --cached-only to rebuild Combined locally (no API calls needed)."),
         ]
     return [
         (
@@ -242,11 +239,7 @@ def _skip_missing_embeddings(
     """
     count = f"All {total}" if len(uncached) == total else f"{len(uncached)} of {total}"
     lines = [f"{count} functions lack cached {provider.label} embeddings."]
-    member_gaps = (
-        _combined_member_gaps(baselines, uncached)
-        if provider.cache_key == REGISTRY.combined.cache_key
-        else None
-    )
+    member_gaps = _combined_member_gaps(baselines, uncached) if provider.cache_key == REGISTRY.combined.cache_key else None
     lines.extend(_missing_embeddings_advice(provider, member_gaps))
     if len(uncached) < total:
         lines.extend(f"  {func.file}:{func.name}" for func in uncached[:_MAX_SHOWN_UNCACHED])
@@ -294,10 +287,7 @@ def _format_neighbor_violation(func_a: FunctionInfo, similar_neighbors: list[Nei
         Formatted neighbor violation string.
     """
     neighbor_info = ", ".join(f"{f}:{n}() ({s:.1%})" for f, n, _, s in similar_neighbors[:3])
-    return (
-        f"{func_a.file}:{func_a.start_line} {func_a.name}() has "
-        f"{len(similar_neighbors)} similar functions: {neighbor_info}"
-    )
+    return f"{func_a.file}:{func_a.start_line} {func_a.name}() has {len(similar_neighbors)} similar functions: {neighbor_info}"
 
 
 def _report_violations(
@@ -354,8 +344,7 @@ def _report_violations(
         )
     if neighbor_violations:
         all_violations.append(
-            f"Functions with multiple similar neighbors (>={threshold_neighbor:.0%}):\n  "
-            + "\n  ".join(neighbor_violations),
+            f"Functions with multiple similar neighbors (>={threshold_neighbor:.0%}):\n  " + "\n  ".join(neighbor_violations),
         )
 
     if all_violations:
@@ -724,8 +713,7 @@ def _jina_uncached(
     return [
         func
         for func in functions
-        if query_cache.get(get_content_hash(func, hash_field)) is None
-        or passage_cache.get(get_content_hash(func, hash_field)) is None
+        if query_cache.get(get_content_hash(func, hash_field)) is None or passage_cache.get(get_content_hash(func, hash_field)) is None
     ]
 
 
@@ -929,9 +917,7 @@ def _extract_pca_variance(config: dict[str, object], provider: ProviderEntry) ->
         config.get("pca_variance_threshold", provider.default_pca_variance),
     )
     if not isinstance(raw_variance, int | float):
-        msg = (
-            f"Config key '{provider.pca_variance_key}' or 'pca_variance_threshold' must be numeric"
-        )
+        msg = f"Config key '{provider.pca_variance_key}' or 'pca_variance_threshold' must be numeric"
         raise TypeError(msg)
     return float(raw_variance)
 

@@ -79,9 +79,7 @@ def _run_check(
         return _Response(score, confidence)
 
     monkeypatch.setattr(requests, "post", post)
-    jev_comment_audit.TestJevCommentAudit.test_jev_comment_audit(
-        [src], update_baselines=False, cached_only=False
-    )
+    jev_comment_audit.TestJevCommentAudit.test_jev_comment_audit([src], update_baselines=False, cached_only=False)
     return sent
 
 
@@ -141,8 +139,7 @@ def test_failure_header_names_bar_and_model(
         _ = _run_check(tmp_path, monkeypatch, source, score=1.0, confidence=0.9)
 
     assert str(failure.value).splitlines()[0] == (
-        "Jev comment audit: 1 symbol(s) at or below level 2.25 "
-        f"(0 ungraded; model {jev.JEV_MODELS_LABEL})."
+        f"Jev comment audit: 1 symbol(s) at or below level 2.25 (0 ungraded; model {jev.JEV_MODELS_LABEL})."
     )
 
 
@@ -151,13 +148,7 @@ def test_only_functions_and_methods_are_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Class bodies are excluded while methods and module functions are graded."""
-    source = (
-        "class Greeter:\n"
-        "    def greet(self):\n"
-        "        return 'hello'\n\n"
-        "def farewell():\n"
-        "    return 'bye'\n"
-    )
+    source = "class Greeter:\n    def greet(self):\n        return 'hello'\n\ndef farewell():\n    return 'bye'\n"
     assert set(_run_check(tmp_path, monkeypatch, source, score=4.0)) == {
         "greet",
         "farewell",
@@ -177,14 +168,7 @@ def test_typescript_functions_are_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """TS methods and bound arrow functions are graded; the class itself is not."""
-    source = (
-        "export class Greeter {\n"
-        "  greet(): string {\n"
-        '    return "hello";\n'
-        "  }\n"
-        "}\n\n"
-        'export const farewell = (): string => "bye";\n'
-    )
+    source = 'export class Greeter {\n  greet(): string {\n    return "hello";\n  }\n}\n\nexport const farewell = (): string => "bye";\n'
     sent = _run_check(tmp_path, monkeypatch, source, score=4.0, filename="module.ts")
     assert set(sent) == {"Greeter.greet", "farewell"}
 

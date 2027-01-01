@@ -138,9 +138,7 @@ class _UncallableGet(np.ndarray):
     get: int = 1
 
 
-@pytest.mark.parametrize(
-    "value", [np.ones((1, 2), dtype=np.float32), np.ones((1, 2)).view(_UncallableGet), None]
-)
+@pytest.mark.parametrize("value", [np.ones((1, 2), dtype=np.float32), np.ones((1, 2)).view(_UncallableGet), None])
 def test_value_without_host_transfer_is_rejected(value: object) -> None:
     """A value that is not a CuPy-like array raises a TypeError naming it."""
     with pytest.raises(TypeError, match=r"^matrix must be a CuPy-like array with a callable \.get\(\) method$"):
@@ -148,9 +146,7 @@ def test_value_without_host_transfer_is_rejected(value: object) -> None:
 
 
 @pytest.mark.parametrize("shape", [(20, 96), (96, 20), (20, 20)])
-def test_gpu_variance_matches_sklearn(
-    gpu_backend: list[tuple[int, ...]], shape: tuple[int, int]
-) -> None:
+def test_gpu_variance_matches_sklearn(gpu_backend: list[tuple[int, ...]], shape: tuple[int, int]) -> None:
     """One reduced SVD of the data reproduces sklearn's variance and component count."""
     values = np.random.default_rng(42).normal(size=shape).astype(np.float32)
     values += np.arange(shape[1], dtype=np.float32)
@@ -168,9 +164,7 @@ def test_gpu_variance_matches_sklearn(
 
 
 @pytest.mark.parametrize("rank", [3, 20])
-def test_wide_gpu_projection_and_cache_match_sklearn(
-    gpu_backend: list[tuple[int, ...]], rank: int
-) -> None:
+def test_wide_gpu_projection_and_cache_match_sklearn(gpu_backend: list[tuple[int, ...]], rank: int) -> None:
     """Cached PCA preserves centered geometry for training and unseen embeddings."""
     rng = np.random.default_rng(42)
     values = (rng.normal(size=(20, rank)) @ rng.normal(size=(rank, 96))).astype(np.float32)
@@ -214,9 +208,7 @@ def test_wide_constant_embeddings_remain_finite(gpu_backend: list[tuple[int, ...
     assert gpu_backend == [(10, 32)]
 
 
-@pytest.mark.parametrize(
-    ("shape", "uses_sklearn"), [((20, 96), False), ((96, 20), True), ((20, 20), True)]
-)
+@pytest.mark.parametrize(("shape", "uses_sklearn"), [((20, 96), False), ((96, 20), True), ((20, 20), True)])
 @pytest.mark.parametrize("error", [ImportError, RuntimeError])
 def test_cpu_fallback_when_cupy_cannot_run(
     monkeypatch: pytest.MonkeyPatch,
@@ -262,9 +254,7 @@ def test_wide_cpu_pca_matches_sklearn(monkeypatch: pytest.MonkeyPatch, rank: int
     assert not actual[:, min(rank, len(values) - 1) :].any()
     expected = reference.transform(probes)[:, :count]
     # Component signs are arbitrary; inner products are what cosine scores use.
-    np.testing.assert_allclose(
-        actual[:, :count] @ actual[:, :count].T, expected @ expected.T, rtol=2e-5, atol=1e-3
-    )
+    np.testing.assert_allclose(actual[:, :count] @ actual[:, :count].T, expected @ expected.T, rtol=2e-5, atol=1e-3)
 
 
 def test_wide_constant_embeddings_remain_finite_on_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -283,9 +273,7 @@ def test_wide_constant_embeddings_remain_finite_on_cpu(monkeypatch: pytest.Monke
     ("system", "is_gpu", "warns"),
     [("Linux", False, True), ("Darwin", False, False), ("Linux", True, False)],
 )
-def test_cpu_warning_only_where_cuda_is_installable(
-    monkeypatch: pytest.MonkeyPatch, system: str, *, is_gpu: bool, warns: bool
-) -> None:
+def test_cpu_warning_only_where_cuda_is_installable(monkeypatch: pytest.MonkeyPatch, system: str, *, is_gpu: bool, warns: bool) -> None:
     """The install-CuPy advice stays off macOS, where CuPy cannot run."""
     monkeypatch.setattr(platform, "system", lambda: system)
     monkeypatch.setattr(pca, "_load_gpu_backend", lambda: None)
@@ -335,7 +323,5 @@ def test_real_gpu_pca_transforms_functions(shape: tuple[int, int]) -> None:
     functions = _functions(values[:5])
     pca.transform_embeddings_with_pca(functions, model, count, is_gpu=is_gpu)
     actual = np.array([function.embedding for function in functions])
-    expected = (
-        PCA(n_components=min(shape), svd_solver="full").fit(values).transform(values[:5])[:, :count]
-    )
+    expected = PCA(n_components=min(shape), svd_solver="full").fit(values).transform(values[:5])[:, :count]
     np.testing.assert_allclose(actual @ actual.T, expected @ expected.T, rtol=1e-3, atol=1e-2)

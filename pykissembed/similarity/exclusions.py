@@ -58,9 +58,7 @@ def is_excluded_pair(
         if len(pair) != _EXCLUSION_PAIR_SIZE:
             continue
         pattern_a, pattern_b = pair
-        if (pattern_a in func_a.file and pattern_b in func_b.file) or (
-            pattern_b in func_a.file and pattern_a in func_b.file
-        ):
+        if (pattern_a in func_a.file and pattern_b in func_b.file) or (pattern_b in func_a.file and pattern_a in func_b.file):
             return True
 
     # Check function-level exclusions
@@ -70,9 +68,7 @@ def is_excluded_pair(
         if len(pair) != _EXCLUSION_PAIR_SIZE:
             continue
         pattern_a, pattern_b = pair
-        if (pattern_a in func_a_key and pattern_b in func_b_key) or (
-            pattern_b in func_a_key and pattern_a in func_b_key
-        ):
+        if (pattern_a in func_a_key and pattern_b in func_b_key) or (pattern_b in func_a_key and pattern_a in func_b_key):
             return True
 
     # Python and TypeScript cannot share an implementation, so a
@@ -83,9 +79,7 @@ def is_excluded_pair(
     return _is_class_member_pair(func_a, func_b, class_function_proximity)
 
 
-def _is_class_member_pair(
-    func_a: FunctionInfo, func_b: FunctionInfo, class_function_proximity: int
-) -> bool:
+def _is_class_member_pair(func_a: FunctionInfo, func_b: FunctionInfo, class_function_proximity: int) -> bool:
     """Return whether a class and a function sit together in one file.
 
     Parameters
@@ -118,7 +112,7 @@ def _is_class_member_pair(
         source_file = get_config().root / source_file
     try:
         source_lines = source_file.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return False
 
     comment_starts = ("#",) if source_file.suffix == ".py" else ("//", "/*", "*")

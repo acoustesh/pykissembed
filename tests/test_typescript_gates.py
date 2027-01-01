@@ -27,9 +27,7 @@ class TestParseTscOutput:
             "  Type 'a' is not assignable to type 'b'.\n"
             "error TS5083: Cannot read file 'base.json'.\n"
         )
-        diagnostics = node_tools.parse_tsc_output(
-            output, cwd=tmp_path, root=tmp_path, tsconfig=tmp_path / "tsconfig.json"
-        )
+        diagnostics = node_tools.parse_tsc_output(output, cwd=tmp_path, root=tmp_path, tsconfig=tmp_path / "tsconfig.json")
         assert diagnostics == [
             Diagnostic(
                 "src/(group)/page.tsx",
@@ -53,9 +51,7 @@ class TestTypescriptProject:
         with pytest.raises(ToolchainError, match="npm ci"):
             _ = node_tools.typescript_project(tmp_path / "src", tmp_path)
         (tmp_path / "node_modules").mkdir()
-        assert (
-            node_tools.typescript_project(tmp_path / "src", tmp_path) == tmp_path / "tsconfig.json"
-        )
+        assert node_tools.typescript_project(tmp_path / "src", tmp_path) == tmp_path / "tsconfig.json"
 
     @staticmethod
     def test_missing_tsconfig_names_the_search(tmp_path: Path) -> None:
@@ -142,22 +138,16 @@ class TestTolerance:
     """Per-file ratchet with hand-set tolerances, ``--max-warnings 0`` by default."""
 
     @staticmethod
-    def test_empty_baseline_fails_on_any_finding(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_empty_baseline_fails_on_any_finding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """With no baseline a single finding fails, like ``--max-warnings 0``."""
         src = _project(tmp_path, monkeypatch, [_FINDING])
         with pytest.raises(pytest.fail.Exception, match=r"TSDoc format: 1 violation"):
             typescript.test_tsdoc_format([src], update_baselines=False)
-        report = load_json(
-            (tmp_path / "tests" / "baselines" / "tsdoc_format_report.json").read_text()
-        )
+        report = load_json((tmp_path / "tests" / "baselines" / "tsdoc_format_report.json").read_text())
         assert report == {"src/a.ts": [str(_FINDING)]}
 
     @staticmethod
-    def test_update_records_counts_and_keeps_tolerance(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_update_records_counts_and_keeps_tolerance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """``--update-baselines`` rewrites ``per_file`` and never touches ``tolerance``."""
         src = _project(tmp_path, monkeypatch, [_FINDING, _FINDING])
         _write_limits(tmp_path, {"tolerance": {"src/b.ts": 7}})
@@ -230,11 +220,7 @@ class TestShippedToolchain:
     @staticmethod
     def test_tsc_reports_type_errors(tmp_path: Path) -> None:
         """A type mismatch comes back as a located TS diagnostic."""
-        _ = (tmp_path / "tsconfig.json").write_text(
-            '{"compilerOptions": {"strict": true, "noEmit": true}}', encoding="utf-8"
-        )
-        _ = (tmp_path / "a.ts").write_text(
-            'const n: number = "x";\nexport { n };\n', encoding="utf-8"
-        )
+        _ = (tmp_path / "tsconfig.json").write_text('{"compilerOptions": {"strict": true, "noEmit": true}}', encoding="utf-8")
+        _ = (tmp_path / "a.ts").write_text('const n: number = "x";\nexport { n };\n', encoding="utf-8")
         found = node_tools.run_tsc(tmp_path / "tsconfig.json", root=tmp_path)
         assert [(item.file, item.line, item.code) for item in found] == [("a.ts", 1, "TS2322")]

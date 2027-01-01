@@ -161,8 +161,7 @@ class TestNormalizeAstTokens:
         func = ast.parse("def f(x): return x").body[0]
         assert isinstance(func, ast.FunctionDef)
         assert normalize_ast_tokens(func) == (
-            "FunctionDef(name='f', args=arguments(args=[arg(arg='x')]), "
-            "body=[Return(value=Name(id='x', ctx=Load()))])"
+            "FunctionDef(name='f', args=arguments(args=[arg(arg='x')]), body=[Return(value=Name(id='x', ctx=Load()))])"
         )
 
     @staticmethod
@@ -487,9 +486,7 @@ class TestExtractFunctionInfosFromFile:
         )
         funcs = {fn.name: fn for fn in extract_function_infos_from_file(f, min_loc=1)}
         assert funcs["__enter__"].text_for_embedding == "    def __enter__(self) -> Record: ..."
-        assert funcs["size"].text_for_embedding == (
-            "    @property\n    def size(self) -> int: return 1"
-        )
+        assert funcs["size"].text_for_embedding == ("    @property\n    def size(self) -> int: return 1")
 
     @staticmethod
     def test_signature_closing_on_the_body_line_keeps_that_line(tmp_path: Path) -> None:
@@ -510,9 +507,7 @@ class TestExtractFunctionInfosFromFile:
             encoding="utf-8",
         )
         (func,) = extract_function_infos_from_file(f, min_loc=1)
-        assert func.text_for_embedding == (
-            "def scale(\n    größe: int,\n) -> int: return größe * 2"
-        )
+        assert func.text_for_embedding == ("def scale(\n    größe: int,\n) -> int: return größe * 2")
 
     @staticmethod
     def test_multi_line_signature_text_is_unchanged(tmp_path: Path) -> None:
@@ -1478,9 +1473,7 @@ class TestPopulateEmbeddingsCommand:
 
         assert calls == {"rebuild": 1, "save": 1}
         fetched = 2 * len(_NETWORK_PROVIDERS)
-        assert f"Saving cache state ({fetched} fetched, 7 combined rebuilt)" in (
-            capsys.readouterr().out
-        )
+        assert f"Saving cache state ({fetched} fetched, 7 combined rebuilt)" in (capsys.readouterr().out)
 
     @staticmethod
     def test_combined_provider_always_rebuilds(
@@ -1744,8 +1737,7 @@ class TestAutoPopulateMissingEmbeddings:
         ) -> int:
             populated_counts.append(len(target_functions))
             target_baselines[OPENAI_TEXT_PROVIDER.cache_key] = {
-                function.text_hash: [float(index), float(1 - index)]
-                for index, function in enumerate(target_functions)
+                function.text_hash: [float(index), float(1 - index)] for index, function in enumerate(target_functions)
             }
             return len(target_functions)
 
@@ -1814,12 +1806,10 @@ class TestAutoPopulateMissingEmbeddings:
         ) -> int:
             populated_counts.append(len(target_functions))
             target_baselines[query_key] = {
-                function.text_hash: [float(index), float(1 - index)]
-                for index, function in enumerate(target_functions)
+                function.text_hash: [float(index), float(1 - index)] for index, function in enumerate(target_functions)
             }
             target_baselines[passage_key] = {
-                function.text_hash: [float(index), float(1 - index)]
-                for index, function in enumerate(target_functions)
+                function.text_hash: [float(index), float(1 - index)] for index, function in enumerate(target_functions)
             }
             return len(target_functions)
 
@@ -1977,11 +1967,7 @@ class TestMaxSimilaritiesExcluding:
         funcs: list[FunctionInfo] = []
         for i in range(count):
             previous = funcs[-1].embedding if funcs else None
-            vec = (
-                previous
-                if i % 3 == 0 and previous is not None
-                else [rng.standard_normal() for _ in range(24)]
-            )
+            vec = previous if i % 3 == 0 and previous is not None else [rng.standard_normal() for _ in range(24)]
             funcs.append(
                 FunctionInfo(
                     name=f"f{i}",
@@ -2016,9 +2002,7 @@ class TestMaxSimilaritiesExcluding:
         cls = TestMaxSimilaritiesExcluding
         funcs = cls.make(60, seed=13)
         matrix = compute_similarity_matrix(funcs)
-        expected = cls.zero_then_max(
-            matrix, funcs, excluded_file_pairs, excluded_function_pairs, proximity
-        )
+        expected = cls.zero_then_max(matrix, funcs, excluded_file_pairs, excluded_function_pairs, proximity)
         actual = refactor_index._max_similarities_excluding(  # ruff:ignore[private-member-access]
             matrix, funcs, excluded_file_pairs, excluded_function_pairs, proximity
         )
@@ -2226,9 +2210,7 @@ class TestFlaggedEdges:
         ]
         baselines: dict[str, object] = {
             "config": {},
-            OPENAI_TEXT_PROVIDER.cache_key: {
-                f"text-{name}": vector for name, vector in vectors.items()
-            },
+            OPENAI_TEXT_PROVIDER.cache_key: {f"text-{name}": vector for name, vector in vectors.items()},
         }
         monkeypatch.setattr(similarity_checks, "load_provider_embeddings", _positional_stub(None))
         monkeypatch.setattr(similarity_checks, "fit_pca", _stub((None, 0, False)))
@@ -2362,9 +2344,7 @@ class TestProviderConsolidationReview:
         assert "embedding detail with refactor priority" in str(failure.value)
 
     @classmethod
-    def test_configured_fail_score_reaches_the_review(
-        cls, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_configured_fail_score_reaches_the_review(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """The bar comes from the similarity config and is clamped to the rubric."""
         cls.install_providers(monkeypatch)
         scores: list[float] = []
@@ -2381,9 +2361,7 @@ class TestProviderConsolidationReview:
         assert scores == [2.5, 3.0, 1.0]
 
     @classmethod
-    def test_provider_crash_survives_cleared_pairs(
-        cls, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_provider_crash_survives_cleared_pairs(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A crashed provider still fails the gate after pairs clear."""
         cls.install_providers(monkeypatch, crash=True)
         monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
@@ -2394,9 +2372,7 @@ class TestProviderConsolidationReview:
         assert "voyage exploded" in str(failure.value)
 
     @classmethod
-    def test_failure_without_edges_is_a_provider_error(
-        cls, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_failure_without_edges_is_a_provider_error(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A failure with no recorded pair cannot be cleared by the review."""
         cls.install_providers(monkeypatch, record_edge=False)
         monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
@@ -2405,9 +2381,7 @@ class TestProviderConsolidationReview:
             cls.run_gate()
 
     @classmethod
-    def install_combined(
-        cls, monkeypatch: pytest.MonkeyPatch, *, record_edge: bool = True
-    ) -> None:
+    def install_combined(cls, monkeypatch: pytest.MonkeyPatch, *, record_edge: bool = True) -> None:
         """Make the combined provider fail, optionally with a flagged pair."""
 
         def fake_run(
@@ -2443,9 +2417,7 @@ class TestProviderConsolidationReview:
         cls.run_combined()
 
     @classmethod
-    def test_combined_confirmed_pair_fails_with_report(
-        cls, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_combined_confirmed_pair_fails_with_report(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A confirmed combined pair shows the review and the original detail."""
         cls.install_combined(monkeypatch)
         monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub("REVIEW REPORT"))
@@ -2457,9 +2429,7 @@ class TestProviderConsolidationReview:
         assert "combined detail" in str(failure.value)
 
     @classmethod
-    def test_combined_failure_without_edges_is_kept(
-        cls, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_combined_failure_without_edges_is_kept(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """A combined failure with no recorded pair cannot be cleared."""
         cls.install_combined(monkeypatch, record_edge=False)
         monkeypatch.setattr(code_similarity, "triage_flagged_pairs", _stub(None))
@@ -2468,9 +2438,7 @@ class TestProviderConsolidationReview:
             cls.run_combined()
 
     @classmethod
-    def test_combined_crash_is_reported_as_provider_failure(
-        cls, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_combined_crash_is_reported_as_provider_failure(cls, monkeypatch: pytest.MonkeyPatch) -> None:
         """The combined check reports a crash the same way as the other providers."""
 
         def crash(*_: object, **_kwargs: object) -> None:
@@ -2500,9 +2468,7 @@ class TestProviderConsolidationReview:
 
     @classmethod
     @pytest.mark.parametrize("offline", [True, False])
-    def test_combined_review_honors_jev_opt_out(
-        cls, monkeypatch: pytest.MonkeyPatch, *, offline: bool
-    ) -> None:
+    def test_combined_review_honors_jev_opt_out(cls, monkeypatch: pytest.MonkeyPatch, *, offline: bool) -> None:
         """The combined review follows the Jev opt-out, not the embedding setting."""
         cls.install_combined(monkeypatch)
         modes: list[bool] = []

@@ -575,6 +575,7 @@ my_embedder = "my_pkg.providers:MyProvider"
 # my_pkg/providers.py
 from collections.abc import Sequence
 
+
 class MyProvider:
     name = "my_embedder"
     model_id = "my-model-v1"

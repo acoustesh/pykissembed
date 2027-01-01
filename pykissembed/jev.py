@@ -97,10 +97,7 @@ def _python_states(py_file: Path, rel: str) -> list[SymbolState]:
     return [
         state_for(node, source, rel)
         for node in ast.walk(tree)
-        if isinstance(node, ast.ClassDef)
-        or (
-            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not is_overload_stub(node)
-        )
+        if isinstance(node, ast.ClassDef) or (isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not is_overload_stub(node))
     ]
 
 
@@ -133,9 +130,7 @@ def _typescript_states(path: Path, rel: str) -> list[SymbolState]:
     ]
 
 
-def _extract_symbol_states(
-    base_dir: Path, *, root: Path, suffixes: frozenset[str] = _PY_ONLY
-) -> list[SymbolState]:
+def _extract_symbol_states(base_dir: Path, *, root: Path, suffixes: frozenset[str] = _PY_ONLY) -> list[SymbolState]:
     """Extract auditable function/class states under *base_dir*.
 
     Parameters
@@ -164,9 +159,7 @@ def _extract_symbol_states(
             rel = str(path.relative_to(root))
         except ValueError:
             rel = str(path)
-        states.extend(
-            _python_states(path, rel) if path.suffix == ".py" else _typescript_states(path, rel)
-        )
+        states.extend(_python_states(path, rel) if path.suffix == ".py" else _typescript_states(path, rel))
     return states
 
 
@@ -188,9 +181,7 @@ def _clip(segment: str) -> str:
     return segment
 
 
-def state_for(
-    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, source: str, file_key: str
-) -> SymbolState:
+def state_for(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, source: str, file_key: str) -> SymbolState:
     """Build the graded state of one definition exactly as the audits do.
 
     Parameters
@@ -241,7 +232,7 @@ def _load_api_key() -> str | None:
         if env_file.exists():
             try:
                 lines = env_file.read_text(encoding="utf-8").splitlines()
-            except (UnicodeDecodeError, OSError):
+            except UnicodeDecodeError, OSError:
                 return None
             prefix = f"{API_KEY_ENV}="
             for raw_line in lines:
@@ -491,10 +482,7 @@ def report_audit(
     # Warn before any failure so excused grades show up either way.
     if uncertain:
         warnings.warn(
-            (
-                f"{label}: {len(uncertain)} symbol(s) {uncertain_detail} passed on low "
-                f"confidence (<= {LOW_CONFIDENCE:g}):\n"
-            )
+            (f"{label}: {len(uncertain)} symbol(s) {uncertain_detail} passed on low confidence (<= {LOW_CONFIDENCE:g}):\n")
             + "\n".join(uncertain),
             UserWarning,
             stacklevel=4,
@@ -597,7 +585,7 @@ def _json_body(response: object) -> object:
     decode = getattr(response, "json", None)
     try:
         return decode() if callable(decode) else None
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         # Also used while reporting a failure, where nothing may escape.
         return None
 
@@ -687,11 +675,7 @@ def _may_recover(exc: Exception, timeout_error: type[Exception]) -> bool:
     """
     # requests also raises a stalled or cut-off reply as a connection failure.
     # Its errors for a malformed URL or header are ValueErrors: those are final.
-    dropped = (
-        isinstance(exc, OSError)
-        and not isinstance(exc, ValueError)
-        and getattr(exc, "response", None) is None
-    )
+    dropped = isinstance(exc, OSError) and not isinstance(exc, ValueError) and getattr(exc, "response", None) is None
     return dropped or _is_retryable_http_error(exc, timeout_error, extra_statuses=_RETRY_STATUSES)
 
 
@@ -877,16 +861,12 @@ def _stored_answer(key: tuple[str, str], conn: sqlite3.Connection) -> tuple[obje
     tuple[object, object] | None
         The response text and the model that gave it, or ``None`` on a miss.
     """
-    rows = conn.execute(
-        "SELECT response, model FROM jev_responses WHERE state_hash = ? AND question_hash = ?", key
-    )
+    rows = conn.execute("SELECT response, model FROM jev_responses WHERE state_hash = ? AND question_hash = ?", key)
     row: tuple[object, object] | None = next(rows, None)
     return None if row is None else (row[0], row[1])
 
 
-def stored_model(
-    state: SymbolState, questions: dict[str, dict[str, object]], conn: sqlite3.Connection
-) -> str | None:
+def stored_model(state: SymbolState, questions: dict[str, dict[str, object]], conn: sqlite3.Connection) -> str | None:
     """Return which model gave the stored grade of one symbol.
 
     Parameters
@@ -965,10 +945,7 @@ def require_grade[T](
     # stored under the same key, so later runs give the same result; only the
     # model column tells them apart.
     _ = conn.execute(
-        (
-            "INSERT OR REPLACE INTO jev_responses "
-            "(state_hash, question_hash, model, response, updated_at) VALUES (?, ?, ?, ?, ?)"
-        ),
+        ("INSERT OR REPLACE INTO jev_responses (state_hash, question_hash, model, response, updated_at) VALUES (?, ?, ?, ?, ?)"),
         (*key, model, response_text, datetime.now(UTC).isoformat()),
     )
     conn.commit()

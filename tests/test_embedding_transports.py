@@ -65,9 +65,7 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return delays
 
 
-def _stub_post(
-    monkeypatch: pytest.MonkeyPatch, respond: Callable[[str, list[str]], _Response]
-) -> list[list[str]]:
+def _stub_post(monkeypatch: pytest.MonkeyPatch, respond: Callable[[str, list[str]], _Response]) -> list[list[str]]:
     """Answer ``requests.post`` with *respond* and record each batch sent.
 
     Returns
@@ -116,9 +114,7 @@ def test_openrouter_normalizes_all_vector_components_to_float(
 
 @pytest.mark.usefixtures("sleeps")
 @pytest.mark.parametrize("provider", ["codestral", "qwen", "jina"])
-def test_bearer_response_is_restored_to_input_order(
-    monkeypatch: pytest.MonkeyPatch, provider: str
-) -> None:
+def test_bearer_response_is_restored_to_input_order(monkeypatch: pytest.MonkeyPatch, provider: str) -> None:
     """Vectors follow the documented ``index``, not their position in the response."""
     _ = _stub_post(monkeypatch, lambda _model, texts: _Response(_items(len(texts))[::-1]))
     result = embeddings.get_embeddings_batch(["a", "b", "c"], provider=provider, max_retries=1)
@@ -138,9 +134,7 @@ def test_bearer_response_without_indices_keeps_its_order(monkeypatch: pytest.Mon
 
 @pytest.mark.usefixtures("sleeps")
 @pytest.mark.parametrize("indices", [(0, 0), (0, 2), (1, 2), (0, None), (0, True), (0, "1")])
-def test_bearer_response_rejects_invalid_indices(
-    monkeypatch: pytest.MonkeyPatch, indices: tuple[object, object]
-) -> None:
+def test_bearer_response_rejects_invalid_indices(monkeypatch: pytest.MonkeyPatch, indices: tuple[object, object]) -> None:
     """Indices that do not cover the batch cannot be matched to inputs."""
     data: list[object] = [{"index": index, "embedding": [1.0]} for index in indices]
     _ = _stub_post(monkeypatch, lambda _model, _texts: _Response(data))
@@ -151,9 +145,7 @@ def test_bearer_response_rejects_invalid_indices(
 @pytest.mark.usefixtures("sleeps")
 @pytest.mark.parametrize("provider", ["codestral", "qwen", "jina"])
 @pytest.mark.parametrize("received", [0, 2, 4])
-def test_wrong_vector_count_is_rejected(
-    monkeypatch: pytest.MonkeyPatch, provider: str, received: int
-) -> None:
+def test_wrong_vector_count_is_rejected(monkeypatch: pytest.MonkeyPatch, provider: str, received: int) -> None:
     """A response must hold exactly one vector per input text."""
     batches = _stub_post(monkeypatch, lambda _model, _texts: _Response(_items(received)))
     with pytest.raises(ValueError, match=f"returned {received} embeddings for 3 inputs"):
@@ -163,14 +155,10 @@ def test_wrong_vector_count_is_rejected(
 
 @pytest.mark.parametrize("provider", ["openai", "gemini"])
 @pytest.mark.parametrize("received", [0, 1, 3])
-def test_wrong_vector_count_is_rejected_for_sdk_providers(
-    monkeypatch: pytest.MonkeyPatch, provider: str, received: int
-) -> None:
+def test_wrong_vector_count_is_rejected_for_sdk_providers(monkeypatch: pytest.MonkeyPatch, provider: str, received: int) -> None:
     """The shared loop checks the count for providers without their own check."""
 
-    def build_caller(
-        *_args: object, **_kwargs: object
-    ) -> tuple[Callable[[list[str]], list[list[float]]], Callable[[Exception], bool]]:
+    def build_caller(*_args: object, **_kwargs: object) -> tuple[Callable[[list[str]], list[list[float]]], Callable[[Exception], bool]]:
         return lambda _texts: [[1.0]] * received, lambda _exc: False
 
     monkeypatch.setattr(embeddings, "_build_provider_caller", build_caller)
@@ -219,9 +207,7 @@ def test_bearer_retries_only_recoverable_statuses(
 
 
 @pytest.mark.parametrize("provider", ["qwen", "jina"])
-def test_bearer_retries_timeouts(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float], provider: str
-) -> None:
+def test_bearer_retries_timeouts(monkeypatch: pytest.MonkeyPatch, sleeps: list[float], provider: str) -> None:
     """A timeout carries no status but is still transient."""
 
     def time_out(_model: str, _texts: list[str]) -> _Response:
@@ -234,9 +220,7 @@ def test_bearer_retries_timeouts(
 
 
 @pytest.mark.usefixtures("sleeps")
-def test_short_response_does_not_discard_other_providers(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_short_response_does_not_discard_other_providers(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """One provider's short response skips it and keeps the vectors already fetched."""
 
     def respond(model: str, texts: list[str]) -> _Response:

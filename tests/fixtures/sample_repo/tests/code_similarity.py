@@ -28,8 +28,7 @@ def test_providers_parallel(
         runner = importlib.import_module("pykissembed.similarity.runner")
     except ImportError:
         pytest.skip(
-            "Similarity requires pykissembed-cloud.\n"
-            "  pip install pykissembed-cloud  # cloud providers; API keys required",
+            "Similarity requires pykissembed-cloud.\n  pip install pykissembed-cloud  # cloud providers; API keys required",
         )
     run_all_providers = getattr(runner, "run_all_providers", None)
     if not callable(run_all_providers):

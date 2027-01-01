@@ -29,9 +29,7 @@ def test_complexipy_survives_its_first_worker_thread_exiting(tmp_path: Path) -> 
     process has already loaded complexipy.
     """
     _ = (tmp_path / "mod.py").write_text("def f(x):\n    return 1 if x else 2\n", encoding="utf-8")
-    process = multiprocessing.get_context("spawn").Process(
-        target=_scan_in_two_pools, args=(tmp_path,)
-    )
+    process = multiprocessing.get_context("spawn").Process(target=_scan_in_two_pools, args=(tmp_path,))
     process.start()
     process.join(timeout=120)
     assert process.exitcode == 0, f"complexity scan exited with {process.exitcode}"

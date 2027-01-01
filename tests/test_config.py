@@ -53,9 +53,7 @@ class TestWrapperProliferationConfig:
     @staticmethod
     def test_requires_string_lists() -> None:
         """Wrapper exclusions and decorator patterns must be string lists."""
-        assert _require_str_list(["pkg/*.py:Adapter.*"], key="wrapper_exclude") == [
-            "pkg/*.py:Adapter.*"
-        ]
+        assert _require_str_list(["pkg/*.py:Adapter.*"], key="wrapper_exclude") == ["pkg/*.py:Adapter.*"]
         with pytest.raises(TypeError, match="wrapper_exclude"):
             _ = _require_str_list("pkg/*.py:Adapter.*", key="wrapper_exclude")
 
@@ -352,9 +350,7 @@ class TestLanguages:
 
     @staticmethod
     def _load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: str) -> PyqtestConfig:
-        _ = (tmp_path / "pyproject.toml").write_text(
-            "[tool.pykissembed]\n" + dedent(block), encoding="utf-8"
-        )
+        _ = (tmp_path / "pyproject.toml").write_text("[tool.pykissembed]\n" + dedent(block), encoding="utf-8")
         monkeypatch.chdir(tmp_path)
         return load_config()
 
@@ -365,9 +361,7 @@ class TestLanguages:
         assert config.source_suffixes == frozenset({".py"})
         assert config.eslint_rules == {}
 
-    def test_typescript_adds_its_suffixes(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_typescript_adds_its_suffixes(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """``typescript`` covers TypeScript and JavaScript module suffixes."""
         config = self._load(
             tmp_path,
@@ -381,32 +375,22 @@ class TestLanguages:
         assert config.eslint_rules == {"@stylistic/semi": ["error", "never"]}
 
     @pytest.mark.parametrize("value", ['["typscript"]', "[]"])
-    def test_unknown_or_empty_languages_raise(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
-    ) -> None:
+    def test_unknown_or_empty_languages_raise(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         """A typo must fail loudly instead of switching a language's gates off."""
         with pytest.raises(ValueError, match="languages"):
             _ = self._load(tmp_path, monkeypatch, f"languages = {value}\n")
 
-    @pytest.mark.parametrize(
-        ("block", "expected"), [("", False), ("jev_require_jsdoc = true\n", True)]
-    )
-    def test_jev_require_jsdoc(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: str, *, expected: bool
-    ) -> None:
+    @pytest.mark.parametrize(("block", "expected"), [("", False), ("jev_require_jsdoc = true\n", True)])
+    def test_jev_require_jsdoc(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: str, *, expected: bool) -> None:
         """TS symbols without JSDoc are skipped by the Jev audit unless opted in."""
         assert self._load(tmp_path, monkeypatch, block).jev_require_jsdoc is expected
 
-    def test_jev_require_jsdoc_must_be_a_boolean(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_jev_require_jsdoc_must_be_a_boolean(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A string such as ``"false"`` is truthy, so it is rejected."""
         with pytest.raises(TypeError, match="jev_require_jsdoc"):
             _ = self._load(tmp_path, monkeypatch, 'jev_require_jsdoc = "false"\n')
 
-    def test_eslint_rules_must_be_a_table(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_eslint_rules_must_be_a_table(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """``eslint_rules`` is a table of rule settings."""
         with pytest.raises(TypeError, match="eslint_rules"):
             _ = self._load(tmp_path, monkeypatch, 'eslint_rules = ["semi"]\n')

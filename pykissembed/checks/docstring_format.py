@@ -121,12 +121,7 @@ def _run_ruff_docstring_check(target_dir: Path, *, root: Path) -> list[Docstring
         location_obj = item.get("location")
         code = item.get("code")
         message = item.get("message")
-        if (
-            not isinstance(filename, str)
-            or not is_json_object(location_obj)
-            or not isinstance(code, str)
-            or not isinstance(message, str)
-        ):
+        if not isinstance(filename, str) or not is_json_object(location_obj) or not isinstance(code, str) or not isinstance(message, str):
             continue
         row_obj = location_obj.get("row")
         col_obj = location_obj.get("column")
@@ -289,10 +284,7 @@ def _violation_headers(heading: str, entries: list[str]) -> list[str]:
     return [heading, *headers, ""]
 
 
-_RUFF_HINT = (
-    "Run `ruff check --select=D <file>` for full details, "
-    "or `ruff check --fix --select=D <file>` to auto-fix."
-)
+_RUFF_HINT = "Run `ruff check --select=D <file>` for full details, or `ruff check --fix --select=D <file>` to auto-fix."
 
 
 def _docstring_failure_message(
