@@ -24,7 +24,7 @@ from pykissembed.config import get_config
 from pykissembed.paths import is_test_path, iter_source_files, warn_non_utf8
 from pykissembed.similarity.ast_helpers import compute_content_hash
 from pykissembed.similarity.embeddings import is_str_object_dict, requests_api
-from pykissembed.wrapper_analysis import decorator_name
+from pykissembed.wrapper_analysis import is_overload_stub
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -68,29 +68,6 @@ class SymbolState:
     has_docstring: bool
 
 
-def _is_overload_stub(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Return whether *node* carries a bare or dotted ``overload`` decorator.
-
-    Parameters
-    ----------
-    node : ast.FunctionDef | ast.AsyncFunctionDef
-        Function definition to inspect for an ``overload`` decorator.
-
-    Returns
-    -------
-    bool
-        Whether the function is an overload stub.
-    """
-    for decorator in node.decorator_list:
-        if not isinstance(decorator, ast.Name | ast.Attribute):
-            continue
-        name = decorator_name(decorator)
-        tail = None if name is None else name.rsplit(".", maxsplit=1)[-1]
-        if tail == "overload":
-            return True
-    return False
-
-
 def _python_states(py_file: Path, rel: str) -> list[SymbolState]:
     """Return the auditable states of one Python file.
 
@@ -104,8 +81,9 @@ def _python_states(py_file: Path, rel: str) -> list[SymbolState]:
     Returns
     -------
     list[SymbolState]
-        One per function/class definition, ``@overload`` stubs excluded;
-        nothing for an unreadable or unparsable file.
+        One per function/class definition, ``@overload`` stubs excluded.
+        Nothing for an unparsable file, and nothing for an unreadable one,
+        after a ``UserWarning`` from :func:`~pykissembed.paths.warn_non_utf8`.
     """
     try:
         source = py_file.read_text(encoding="utf-8")
@@ -121,7 +99,7 @@ def _python_states(py_file: Path, rel: str) -> list[SymbolState]:
         for node in ast.walk(tree)
         if isinstance(node, ast.ClassDef)
         or (
-            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not _is_overload_stub(node)
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not is_overload_stub(node)
         )
     ]
 
@@ -173,8 +151,10 @@ def _extract_symbol_states(
     -------
     list[SymbolState]
         One entry per function/class definition, in deterministic file
-        order. Test files (:func:`~pykissembed.paths.is_test_path`) and
-        unreadable or unparsable files contribute nothing.
+        order, with Python ``@overload`` stubs excluded. Test files
+        (:func:`~pykissembed.paths.is_test_path`) and unreadable or unparsable
+        files contribute nothing; an unreadable Python file also raises a
+        ``UserWarning``.
     """
     states: list[SymbolState] = []
     for path in iter_source_files(base_dir, suffixes):

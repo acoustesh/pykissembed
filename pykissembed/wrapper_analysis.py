@@ -574,10 +574,15 @@ def decorator_name(decorator: ast.expr) -> str | None:
     Returns
     -------
     str | None
-        The decorator's dotted name, or ``None`` when it is dynamic.
+        The decorator's dotted name, with calls unwrapped wherever they occur
+        (``@a.b()`` and ``@a().b`` both give ``"a.b"``). A dynamic prefix is
+        dropped, so ``@x[0].b`` gives ``"b"``. ``None`` when the expression,
+        after unwrapping calls, is neither a name nor an attribute access
+        (e.g. ``@x[0]`` or a lambda).
     """
     # Parameterized decorators are calls, so recurse into their callee to
-    # compare the same static dotted name used for unparameterized forms.
+    # compare the same static dotted name used for unparameterized forms;
+    # the recursion below unwraps calls inside the chain the same way.
     if isinstance(decorator, ast.Call):
         return decorator_name(decorator.func)
     if isinstance(decorator, ast.Name):
@@ -586,6 +591,30 @@ def decorator_name(decorator: ast.expr) -> str | None:
         return None
     prefix = decorator_name(decorator.value)
     return f"{prefix}.{decorator.attr}" if prefix is not None else decorator.attr
+
+
+def is_overload_stub(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Return whether *node* carries a bare or dotted ``overload`` decorator.
+
+    Parameters
+    ----------
+    node : ast.FunctionDef | ast.AsyncFunctionDef
+        Function definition to inspect.
+
+    Returns
+    -------
+    bool
+        ``True`` when a decorator is the bare name ``overload`` or any
+        attribute access ending in ``.overload`` (``@typing.overload``,
+        ``@a.b.overload``). The match is syntactic: what ``overload``
+        refers to is not resolved, and a called form such as
+        ``@overload()`` does not match.
+    """
+    return any(
+        (isinstance(decorator, ast.Name) and decorator.id == "overload")
+        or (isinstance(decorator, ast.Attribute) and decorator.attr == "overload")
+        for decorator in node.decorator_list
+    )
 
 
 def _matches_any(value: str, patterns: list[str]) -> bool:

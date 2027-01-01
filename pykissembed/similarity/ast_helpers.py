@@ -1,4 +1,8 @@
-"""AST helpers for extracting function information from Python files.
+"""AST helpers for extracting function information from source files.
+
+Python files are parsed with :mod:`ast`; TypeScript/JavaScript files are
+parsed by :mod:`pykissembed.lang_ts` and turned into the same
+:class:`FunctionInfo` records.
 
 Ported from ``mega-scrapper/tests/similarity/ast_helpers.py``. The main
 adaptation is that directory scanning uses ``pykissembed.paths.resolve_paths()``
@@ -17,6 +21,7 @@ from pykissembed import lang_ts
 from pykissembed.config import get_config
 from pykissembed.paths import is_test_path, iter_source_files, resolve_paths
 from pykissembed.similarity.types import FunctionInfo
+from pykissembed.wrapper_analysis import is_overload_stub
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -26,7 +31,7 @@ def get_function_text(
     node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
     source: str,
 ) -> str:
-    """Extract the full text of a function or class from source code.
+    """Extract the source text of a function or class, without its decorators.
 
     Parameters
     ----------
@@ -38,8 +43,9 @@ def get_function_text(
     Returns
     -------
     str
-        The full source text of the function or class, decorators through
-        final line.
+        The source lines from the ``def``/``class`` line (``node.lineno``)
+        through the final line, joined with newlines. Decorator lines sit
+        above ``node.lineno`` and are not included.
     """
     lines = source.splitlines()
     start = node.lineno - 1
@@ -86,12 +92,20 @@ def extract_text_for_embedding(
     node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
     source: str,
 ) -> str:
-    """Extract signature + docstring + comment lines for text embedding.
+    """Extract decorator, signature, docstring, and comment lines for text embedding.
 
-    This extracts:
-    - Decorators and function/class signature
-    - Docstring (if present)
-    - All lines containing # comments (with their context)
+    This extracts, in order:
+    - Decorator lines, repeated when decorators are stacked (see
+      :func:`_decorator_lines`)
+    - Signature lines, from the ``def``/``class`` line through the end of the
+      signature; a line the signature shares with the first body statement
+      (a one-line definition, or ``) -> int: return a``) is kept whole, body
+      included (see :func:`_signature_lines`)
+    - The docstring (if present), as cleaned by :func:`ast.get_docstring`
+      and wrapped in triple quotes
+    - Every whole source line from the ``def``/``class`` line through the
+      definition's last line that holds a ``#`` comment (see
+      :func:`_comment_lines`), unless an identical line is already in the text
 
     Parameters
     ----------
@@ -103,8 +117,11 @@ def extract_text_for_embedding(
     Returns
     -------
     str
-        Newline-joined signature, docstring, and comment lines suitable
-        for text embedding.
+        Newline-joined decorator, signature, docstring, and comment lines
+        suitable for text embedding. It includes the ``def``/``class`` line,
+        so it is non-empty unless *source* holds a form feed or Unicode line
+        separator: :meth:`str.splitlines` counts those as line breaks and the
+        parser does not, so the lines shift and the text can be wrong or empty.
     """
     lines = source.splitlines()
     start_line = node.lineno  # 1-indexed
@@ -127,12 +144,12 @@ def _decorator_lines(
     lines: list[str],
     start_line: int,
 ) -> list[str]:
-    """Return source lines from each decorator through the definition line.
+    """Return source lines from each decorator up to, but not including, the definition line.
 
     Parameters
     ----------
     node : ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
-        Definition whose decorators and def line should be collected.
+        Definition whose decorator lines should be collected.
     lines : list[str]
         All source lines of the file being scanned.
     start_line : int
@@ -161,7 +178,14 @@ def _signature_lines(
     lines: list[str],
     start_line: int,
 ) -> list[str]:
-    """Return definition lines up to, but not including, the first body node.
+    """Return definition lines from *start_line* through the end of the signature.
+
+    The signature usually ends on the line before the first body statement.
+    When that statement shares its line with the end of the signature, the
+    line is returned whole, body included: the single line of a one-line
+    definition such as ``def size(self) -> int: return 1``, or the closing
+    line of a multi-line signature such as ``) -> int: return a``. The range
+    never ends before *start_line*.
 
     Parameters
     ----------
@@ -170,21 +194,33 @@ def _signature_lines(
     lines : list[str]
         All source lines of the file being scanned.
     start_line : int
-        1-based line where the definition starts.
+        1-based line of the ``def``/``class`` keyword.
 
     Returns
     -------
     list[str]
-        Source lines representing the definition signature.
+        ``lines[start_line - 1]`` (the ``def``/``class`` line when *lines* is
+        numbered like the parser's) followed by the rest of the signature's
+        lines; never empty.
     """
     signature_end = start_line
     if node.body:
-        signature_end = node.body[0].lineno - 1
+        first = node.body[0]
+        # Text before the first statement on its line is the end of the
+        # signature (a whole one-line ``def``, or ``) -> int: return a``), so
+        # that line is kept; dropping it loses signature text, or all of it
+        # for a one-liner. A body on its own line leaves the signature ending
+        # on the line above, so ordinary definitions keep the text, and the
+        # ``text_hash``, that their cached embeddings are keyed by.
+        # ``col_offset`` counts UTF-8 bytes, hence the encoded slice.
+        lead = lines[first.lineno - 1].encode()[: first.col_offset]
+        body_shares_line = bool(lead.strip())
+        signature_end = max(start_line, first.lineno if body_shares_line else first.lineno - 1)
     return [lines[line_number - 1] for line_number in range(start_line, signature_end + 1)]
 
 
 def _comment_lines(lines: list[str], start_line: int, end_line: int) -> list[str]:
-    """Return tokenized comments, with text scanning for incomplete source.
+    """Return the source lines holding a comment, found by tokenizing, with a text scan for incomplete source.
 
     Parameters
     ----------
@@ -322,7 +358,11 @@ def _extract_function_from_node(
     """Extract FunctionInfo from an AST node if it meets LOC threshold.
 
     ``__init__`` methods are always skipped — they are often similar by
-    nature (initialization patterns).
+    nature (initialization patterns). So are functions that
+    :func:`~pykissembed.wrapper_analysis.is_overload_stub` flags (a bare or
+    dotted ``@overload`` decorator): a stub restates part of its
+    implementation's signature, so keeping it would flag the pair as a
+    duplicate. Both skips happen before the LOC check.
 
     Parameters
     ----------
@@ -338,10 +378,16 @@ def _extract_function_from_node(
     Returns
     -------
     FunctionInfo | None
-        The extracted FunctionInfo, or None if the node is skipped.
+        The extracted FunctionInfo, or None when the node is named
+        ``__init__``, is an ``@overload`` stub, or has fewer than *min_loc*
+        executable lines.
     """
     # Skip __init__ methods - they are often similar by nature (initialization patterns)
     if node.name == "__init__":
+        return None
+    # Skip @overload stubs; a ClassDef is never checked, since
+    # is_overload_stub accepts function nodes only.
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and is_overload_stub(node):
         return None
 
     start = node.lineno
@@ -351,7 +397,7 @@ def _extract_function_from_node(
     if loc < min_loc:
         return None
 
-    # Full raw source text
+    # Raw source text from the def/class line to its last line, decorators excluded
     text = get_function_text(node, source)
 
     # AST-based hash (ignores comments)
@@ -361,11 +407,12 @@ def _extract_function_from_node(
     # AST text for AST embeddings
     ast_text = ast.unparse(node)
 
-    # Text for text embeddings (signature + docstring + comments)
+    # Text for text embeddings (decorators + signature + docstring + comments)
     text_for_embedding = extract_text_for_embedding(node, source)
     text_hash = compute_content_hash(text_for_embedding)
 
-    # Raw docstring — the natural-language intent used as the Jina nl2code query.
+    # Docstring as cleaned by ast.get_docstring ("" when absent): the Jina
+    # nl2code query, which falls back to text_for_embedding when empty.
     docstring = ast.get_docstring(node) or ""
 
     return FunctionInfo(
@@ -446,12 +493,18 @@ def _extract_functions_from_source(
 ) -> list[FunctionInfo]:
     """Extract all functions/classes from source code meeting LOC threshold.
 
+    Python ``__init__`` methods and ``@overload`` stubs are skipped (see
+    :func:`_extract_function_from_node`), as are TypeScript/JavaScript
+    constructors.
+
     Parameters
     ----------
     source : str
-        Python source text to parse.
+        Source text: parsed with :mod:`ast` when *file_path* ends in ``.py``,
+        otherwise by :func:`pykissembed.lang_ts.analyse`.
     file_path : Path
-        Path used for error messages and display names.
+        Path whose suffix selects the parser and whose name is the display
+        name.
     min_loc : int
         Minimum executable lines for inclusion.
     file_prefix : str
@@ -460,7 +513,8 @@ def _extract_functions_from_source(
     Returns
     -------
     list[FunctionInfo]
-        List of extracted FunctionInfo objects; empty when parsing fails.
+        List of extracted FunctionInfo objects; empty when a ``.py`` source
+        fails to parse.
     """
     functions: list[FunctionInfo] = []
     file_name = f"{file_prefix}{file_path.name}" if file_prefix else file_path.name
@@ -493,7 +547,12 @@ def extract_function_infos(
     exclude_prefixes: tuple[str, ...] = (),
     recursive: bool = False,
 ) -> list[FunctionInfo]:
-    """Extract functions/classes from ``*.py`` files in *directory*.
+    """Extract functions/classes from the source files in *directory*.
+
+    Files are those :func:`~pykissembed.paths.iter_source_files` returns for
+    the configured ``source_suffixes`` (only ``.py`` with the default
+    ``languages``). Non-Python files that
+    :func:`~pykissembed.paths.is_test_path` flags are skipped.
 
     Parameters
     ----------
@@ -506,7 +565,9 @@ def extract_function_infos(
     exclude_prefixes : tuple[str, ...]
         Skip files whose name starts with any of these prefixes.
     recursive : bool
-        When ``True`` use ``rglob`` to scan subdirectories recursively.
+        When ``True`` also scan subdirectories (ignored and hidden ones are
+        pruned), and add each file's directory relative to *directory* to
+        its display name after *file_prefix*.
 
     Returns
     -------
@@ -524,7 +585,8 @@ def extract_function_infos(
         for p in files
         if not any(p.name.startswith(ep) for ep in exclude_prefixes)
         # TypeScript tests sit beside the code (`*.test.ts`, `__tests__/`);
-        # Python tests already live outside the configured source paths.
+        # Python tests are assumed to live outside the configured source
+        # paths, so .py files are not filtered here.
         and not (p.suffix != ".py" and is_test_path(p, directory))
         for fn in _extract_functions_from_source(
             p.read_text(encoding="utf-8"),
@@ -600,9 +662,9 @@ def extract_function_infos_from_directories(
             )
         )
 
-    # Overlapping roots can yield the same function twice. Keying on the
-    # project-relative file plus both content hashes means a genuine edit still
-    # counts as a distinct entry, while a re-scan of the same source collapses.
+    # collapse_scan_directories already drops repeated and nested roots, so
+    # this is a safety net: an entry is dropped only when file, name, start
+    # line and both content hashes all match one already kept.
     unique: dict[tuple[str, str, int, str, str], FunctionInfo] = {}
     for function in all_functions:
         identity = (
@@ -631,13 +693,18 @@ def extract_all_function_infos(min_loc: int = 15) -> list[FunctionInfo]:
 
     Returns
     -------
+    list[FunctionInfo]
         List of all extracted FunctionInfo objects.
     """
     return extract_function_infos_from_directories(resolve_paths(), min_loc=min_loc)
 
 
 def extract_function_infos_from_file(file_path: Path, min_loc: int = 1) -> list[FunctionInfo]:
-    """Extract all functions from a single file meeting LOC threshold.
+    """Extract the functions and classes in one file that meet the LOC threshold.
+
+    Skips are as in :func:`_extract_functions_from_source`. Reading is not
+    guarded: a file that is not valid UTF-8 raises ``UnicodeDecodeError``,
+    and one that cannot be read raises ``OSError``.
 
     Parameters
     ----------

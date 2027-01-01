@@ -463,6 +463,130 @@ class TestExtractFunctionInfosFromFile:
         assert func.embedding is None
 
     @staticmethod
+    def test_one_line_definitions_keep_their_signature(tmp_path: Path) -> None:
+        """A def whose body shares its line keeps that whole line in its embedding text.
+
+        ``text_for_embedding`` here is the decorator line, if any, followed by
+        the whole ``def`` line, body included. It must not come out empty, nor
+        as the decorator line alone: some providers reject a whole batch
+        holding one empty input, so ``_populate_provider`` drops a blank text
+        and that function would never get a text embedding.
+        """
+        f = tmp_path / "example.py"
+        _ = f.write_text(
+            dedent(
+                """\
+                class Record:
+                    def __enter__(self) -> Record: ...
+
+                    @property
+                    def size(self) -> int: return 1
+                """,
+            ),
+            encoding="utf-8",
+        )
+        funcs = {fn.name: fn for fn in extract_function_infos_from_file(f, min_loc=1)}
+        assert funcs["__enter__"].text_for_embedding == "    def __enter__(self) -> Record: ..."
+        assert funcs["size"].text_for_embedding == (
+            "    @property\n    def size(self) -> int: return 1"
+        )
+
+    @staticmethod
+    def test_signature_closing_on_the_body_line_keeps_that_line(tmp_path: Path) -> None:
+        """A multi-line signature whose last line holds the body keeps that line.
+
+        The non-ASCII parameter name puts multi-byte characters on that line,
+        where the body statement's ``col_offset`` counts UTF-8 bytes.
+        """
+        f = tmp_path / "example.py"
+        _ = f.write_text(
+            dedent(
+                """\
+                def scale(
+                    größe: int,
+                ) -> int: return größe * 2
+                """,
+            ),
+            encoding="utf-8",
+        )
+        (func,) = extract_function_infos_from_file(f, min_loc=1)
+        assert func.text_for_embedding == (
+            "def scale(\n    größe: int,\n) -> int: return größe * 2"
+        )
+
+    @staticmethod
+    def test_multi_line_signature_text_is_unchanged(tmp_path: Path) -> None:
+        """A signature spanning several lines still ends before the body.
+
+        The whole text is pinned, docstring and comment included, because
+        cached text embeddings are keyed by its hash: keeping one-line
+        definitions whole must not change the text of multi-line ones.
+        """
+        f = tmp_path / "example.py"
+        _ = f.write_text(
+            dedent(
+                '''\
+                @staticmethod
+                def combine(
+                    left: int,
+                    right: int,
+                ) -> int:
+                    """Add two numbers."""
+                    # Plain addition keeps the example small.
+                    return left + right
+                ''',
+            ),
+            encoding="utf-8",
+        )
+        (func,) = extract_function_infos_from_file(f, min_loc=1)
+        assert func.text_for_embedding == (
+            "@staticmethod\n"
+            "def combine(\n"
+            "    left: int,\n"
+            "    right: int,\n"
+            ") -> int:\n"
+            '"""Add two numbers."""\n'
+            "    # Plain addition keeps the example small."
+        )
+
+    @staticmethod
+    def test_overload_stubs_are_skipped(tmp_path: Path) -> None:
+        """Only the implementation of an overloaded function is extracted.
+
+        A stub restates part of its implementation's signature, so keeping it
+        would flag the pair as a duplicate.
+        """
+        f = tmp_path / "example.py"
+        _ = f.write_text(
+            dedent(
+                """\
+                import typing
+                from typing import overload
+
+                @overload
+                def parse(value: int) -> int: ...
+                @typing.overload
+                async def parse(value: str) -> str: ...
+                def parse(value: int | str) -> int | str:
+                    return value
+
+                class Reader:
+                    @overload
+                    def read(self, size: int) -> bytes: ...
+                    def read(self, size: int | None = None) -> bytes:
+                        return b""
+                """,
+            ),
+            encoding="utf-8",
+        )
+        funcs = extract_function_infos_from_file(f, min_loc=1)
+        assert sorted((fn.name, fn.start_line) for fn in funcs) == [
+            ("Reader", 11),
+            ("parse", 8),
+            ("read", 14),
+        ]
+
+    @staticmethod
     def test_explicit_directories_can_be_outside_project(
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
@@ -1414,6 +1538,96 @@ class TestPopulateEmbeddingsCommand:
             captured.clear()
             _ = _PROVIDER_MAP[name]({}, [])
             assert captured == [family]
+
+
+def _text_func(name: str, start_line: int, text_for_embedding: str) -> FunctionInfo:
+    """Build a one-line FunctionInfo in ``pkg/record.py`` with hashes derived from *name*.
+
+    Returns
+    -------
+    FunctionInfo
+        A function named *name* on line *start_line* whose text to embed is
+        *text_for_embedding*, with ``text_hash`` ``t-<name>`` (the text cache
+        key) and ``hash`` ``a-<name>``.
+    """
+    return FunctionInfo(
+        name=name,
+        file="pkg/record.py",
+        start_line=start_line,
+        end_line=start_line,
+        loc=1,
+        hash=f"a-{name}",
+        text="x",
+        text_for_embedding=text_for_embedding,
+        text_hash=f"t-{name}",
+    )
+
+
+class TestPopulateProviderBlankText:
+    """A blank text is named and kept out of the provider request."""
+
+    @staticmethod
+    def test_blank_text_is_named_and_the_rest_cached(
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A whitespace-only text is skipped with a notice naming it, and the rest of the batch is still embedded.
+
+        Only the non-blank text is sent, in one request, and only its vector
+        is cached.
+        """
+        sent: list[list[str]] = []
+
+        def fake_batch(texts: list[str], **_kwargs: object) -> list[list[float]]:
+            sent.append(texts)
+            return [[1.0, 0.0] for _ in texts]
+
+        monkeypatch.setattr(
+            "pykissembed.similarity.populate_embeddings.load_api_key_from_env",
+            _stub("sk-" + "x" * 32),
+        )
+        monkeypatch.setattr(
+            "pykissembed.similarity.populate_embeddings.get_embeddings_batch",
+            fake_batch,
+        )
+        baselines: dict[str, object] = {"openai_text_embeddings": {}}
+        functions = [
+            _text_func("__enter__", 7, " \n"),
+            _text_func("size", 9, "def size(self) -> int: return 1"),
+        ]
+
+        assert _PROVIDER_MAP["openai-text"](baselines, functions) == 1
+
+        assert sent == [["def size(self) -> int: return 1"]]
+        assert baselines["openai_text_embeddings"] == {"t-size": [1.0, 0.0]}
+        out = capsys.readouterr().out
+        assert "OpenAI-Text: skipping pkg/record.py:7 __enter__ — its text is empty" in out
+        assert "fetching embeddings for 1 functions" in out
+
+    @staticmethod
+    def test_only_blank_texts_make_no_request(
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """With nothing left to send, the provider is not called at all."""
+
+        def fail_batch(*_args: object, **_kwargs: object) -> list[list[float]]:
+            pytest.fail("a batch of only blank texts reached the provider")
+
+        monkeypatch.setattr(
+            "pykissembed.similarity.populate_embeddings.load_api_key_from_env",
+            _stub("sk-" + "x" * 32),
+        )
+        monkeypatch.setattr(
+            "pykissembed.similarity.populate_embeddings.get_embeddings_batch",
+            fail_batch,
+        )
+        baselines: dict[str, object] = {"openai_text_embeddings": {}}
+
+        assert _PROVIDER_MAP["openai-text"](baselines, [_text_func("size", 4, "")]) == 0
+
+        assert baselines["openai_text_embeddings"] == {}
+        assert "skipping pkg/record.py:4 size — its text is empty" in capsys.readouterr().out
 
 
 class TestCliProviderName:

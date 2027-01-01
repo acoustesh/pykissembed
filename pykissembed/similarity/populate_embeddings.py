@@ -291,12 +291,56 @@ def _find_uncached(
     ]
 
 
+def _without_blank_texts(
+    functions: list[FunctionInfo],
+    texts: list[str],
+    label: str,
+) -> tuple[list[FunctionInfo], list[str]]:
+    """Drop functions whose text to embed is blank, naming each one dropped.
+
+    OpenAI, Voyage and OpenRouter answer a batch holding one empty input with
+    HTTP 400. ``_populate_provider`` then caches nothing for the provider, so
+    every other function in the run would stay uncached too. A dropped
+    function stays missing from the cache, so the run still reports the cache
+    as incomplete.
+
+    Parameters
+    ----------
+    functions : list[FunctionInfo]
+        Functions about to be embedded.
+    texts : list[str]
+        The text to send for each function, in the same order.
+    label : str
+        Provider label that prefixes each notice.
+
+    Returns
+    -------
+    tuple[list[FunctionInfo], list[str]]
+        The kept functions and their texts, in the original order.
+    """
+    kept_functions: list[FunctionInfo] = []
+    kept_texts: list[str] = []
+    for func, text in zip(functions, texts, strict=True):
+        if text.strip():
+            kept_functions.append(func)
+            kept_texts.append(text)
+        else:
+            _emit(f"{label}: skipping {func.file}:{func.start_line} {func.name} — its text is empty")
+    return kept_functions, kept_texts
+
+
 def _populate_provider(
     baselines: Baselines,
     functions: list[FunctionInfo],
     cfg: _ProviderCfg,
 ) -> int:
     """Populate embeddings for a single provider using *cfg*.
+
+    Sends the ``text_for_embedding`` (``cfg.use_text``) or ``ast_text`` of
+    each function missing from ``cfg.cache_key``, after dropping those whose
+    text is blank. The vectors are merged into *baselines* only once every
+    request has succeeded; a missing optional dependency or a failed request
+    is printed and merges nothing.
 
     Parameters
     ----------
@@ -310,7 +354,10 @@ def _populate_provider(
     Returns
     -------
     int
-        Number of newly cached embeddings.
+        Number of functions embedded and merged into the cache; 0 when the
+        API key is unset or invalid, nothing is uncached, every uncached text
+        is blank, the provider's optional dependency is missing, or a request
+        fails.
     """
     api_key = load_api_key_from_env(
         cfg.env_var,
@@ -326,16 +373,18 @@ def _populate_provider(
     if not uncached:
         _emit(f"{cfg.label}: all functions already cached")
         return 0
+    text_attr = "text_for_embedding" if cfg.use_text else "ast_text"
+    texts = [getattr(f, text_attr) for f in uncached]
+    uncached, texts = _without_blank_texts(uncached, texts, cfg.label)
+    if not uncached:
+        return 0
 
     _emit(f"{cfg.label}: fetching embeddings for {len(uncached)} functions...")
     try:
-        text_attr = "text_for_embedding" if cfg.use_text else "ast_text"
-        texts = [getattr(f, text_attr) for f in uncached]
-
         # For Gemini API, use smaller batches with delays due to free tier quota limits
         if cfg.provider == "gemini":
             embeddings: list[list[float]] = []
-            # Gemini free tier: 100 requests/minute, use 50 to be safe
+            # At most 50 texts per request, half the API's 100-per-batch limit.
             batch_size = 50
             for i in range(0, len(texts), batch_size):
                 batch_texts = texts[i : i + batch_size]
@@ -1025,7 +1074,9 @@ def _missing_for_provider(
     functions: list[FunctionInfo],
     provider: str,
 ) -> int:
-    """Return functions missing any cache member required by *provider*.
+    """Count the functions missing from any cache *provider* persists.
+
+    A Jina variant needs both of its halves; a malformed cache counts as empty.
 
     Parameters
     ----------
@@ -1152,7 +1203,10 @@ def _populate_all(
 
     The Combined rebuild is skipped, and the caller has nothing to save, when
     no provider fetched vectors or failed, *hashes_changed* is false, and the
-    Combined cache already covers every scanned function.
+    Combined cache already covers every scanned function. The rebuild is also
+    skipped, and reported as unresolved, while any Combined member cache still
+    lacks a scanned function, so a single uncached function stops Combined
+    being rebuilt for all of them.
 
     Parameters
     ----------
@@ -1169,9 +1223,11 @@ def _populate_all(
     Returns
     -------
     tuple[int, int, bool]
-        Number of vectors fetched from providers, number of Combined rows
-        rebuilt (zero when the rebuild was skipped), and whether any requested
-        work completed.
+        Number of functions the network providers embedded, summed over
+        providers (a Jina function counts once for its query and passage
+        vectors), number of vectors in the Combined cache after the rebuild
+        (zero when the rebuild was skipped), and whether any requested work
+        completed.
 
     Raises
     ------
@@ -1272,14 +1328,18 @@ def populate_provider_embeddings(
     Raises
     ------
     PopulationError
-        If the provider or paths are invalid, credentials are unavailable for
-        a selected incomplete provider, or population leaves it incomplete.
+        If the provider or paths are invalid; if a single network provider
+        lacks credentials or is still incomplete after population; if
+        ``"combined"`` is requested while a member cache is incomplete; or,
+        for ``"all"``, if caches stay incomplete and no requested work
+        completed (a partial ``"all"`` run prints each gap as ``Skipping ...``
+        and saves what it fetched).
 
     Notes
     -----
     ``provider="all"`` skips the Combined rebuild and the save when nothing
     was fetched, function hashes are unchanged, and Combined is complete.
-    ``provider="combined"`` always rebuilds.
+    ``provider="combined"`` always rebuilds once every member cache is complete.
     """
     _require_canonical_provider(provider)
     directories = _resolve_scan_directories(paths)

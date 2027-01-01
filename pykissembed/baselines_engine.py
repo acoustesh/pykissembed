@@ -48,12 +48,13 @@ _KIND_TO_FIELD: dict[str, str] = {}  # populated lazily
 
 @functools.cache
 def _load_validator() -> Validator:
-    """Load and compile the v1 baseline schema (lazy, cached on first use).
+    """Load the packaged v1 baseline schema and wrap it in a validator (lazy, cached on first use).
 
     Returns
     -------
     Validator
-        Compiled ``Draft7Validator`` for the v1 baseline schema.
+        ``Draft7Validator`` built from the v1 baseline schema (the schema
+        itself is not checked).
 
     Raises
     ------
